@@ -80,6 +80,14 @@ Solo los bots de `real_parcial.bots` (config.yaml) operan con plata real en la c
 - Diagnóstico desde la Consola web: `docker logs --tail 30 $(docker ps -q -f name=orangutanjh_fabrica) 2>&1` y `docker service ps orangutanjh_fabrica`.
 - Consejos: no usar el traductor de Chrome en Easypanel (rompe la página). En Easypanel los nombres van en minúsculas.
 
+## Revisión semanal 29/11/2026 (domingo)
+
+- **Bug real arreglado (PR #98):** Bybit devolvía error 110043 "leverage not modified" cuando el apalancamiento ya estaba puesto → `set_leverage` tiraba y se perdía la señal en CADA operación de ese símbolo (lo vimos en vivo con XRP). Ahora se ignora ese error benigno. Desplegado el 28/11. También tests nuevos (PR #96 reset de `desde` al sembrar, PR #97 cobertura del modo fondeo). Suite: 208 tests.
+- **Noticias de la semana:** Bybit no publicará el postmortem de su hack de $1.4B (28/11). Secuelas del hack de Binance (~$6.3B, grupo TraderTraitor); CZ avisó que puede haber 5-10 hacks/día los próximos meses. Mercado en MIEDO EXTREMO. El radar viene pausando bien ante cada noticia grave.
+- **Semana que viene (datos fuertes EE.UU.):** vie 4/12 empleo (nonfarm), mar 1/12 ISM/JOLTS. El radar los pausa solo (son "High impact USD"). FOMC 9/12 y CPI 10/12 la semana siguiente.
+- **Pendiente seguridad (más importante con tanto hack):** rotar las claves expuestas (Telegram, Binance, Bybit, Easypanel). John lo hará cuando pueda.
+- **Hostinger:** renovado el 22/11, va hasta ~22/12.
+
 ## Estado al 26/11/2026 — equipo entrenado sembrado en el desafío ✅
 
 - **Problema detectado:** el resumen nocturno mostró **0 titulares** operando el desafío. Al arrancar con estado fresco (FABRICA_VIVO nuevo) el equipo quedó de cero y los suplentes tenían que volver a ganarse el puesto practicando (≥5 ops con R+ cada uno) — demasiado lento (semanas).
