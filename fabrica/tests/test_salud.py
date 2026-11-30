@@ -83,3 +83,18 @@ def test_bots_sin_velas_o_sin_operar_cuando_deberian():
     assert ok == ["2 de 4 bots reciben velas al día"]
     operando = {**al_dia, "trades": [{"r": 1.0}]}
     assert salud.revisar_bots([operando], ahora)[0] == []
+
+
+def test_fecha_de_inicio_vieja_no_canta_falsa_alarma():
+    """Un bot que opera poco seguido (ej. 1h) con una fecha de inicio vieja (copiado de otra cuenta) NO debe
+    cantar falsa alarma: el chequeo mira la actividad reciente (7 días), no desde la fecha vieja."""
+    import pandas as pd
+    ahora = int(pd.Timestamp("2026-11-30 12:00", tz="UTC").timestamp() * 1000)
+    diarios = {f"2023-{m:02d}-15": 0.01 for m in range(1, 13)}   # ~150 ops en ~11 meses ≈ 0.45/día
+    bot = {"id": "viejo", "rol": "titular", "simbolo": "ADA/USDT:USDT", "tf": "1h",
+           "desde": "2026-09-30T12:00:00+00:00",                  # 61 días "en vivo" (fecha vieja)
+           "r_backtest": [0.5] * 150, "retornos_diarios": diarios, "trades": [], "posicion": None,
+           "ultima_vela_ts": ahora - 20 * 60_000}
+    p, _ = salud.revisar_bots([bot], ahora)
+    # sin la ventana reciente daría ~27 esperadas en 61 días y cantaría falso; con la ventana (7 días) no llega a 4
+    assert "ya debería haber operado" not in " ".join(p)
