@@ -18,6 +18,8 @@ DIA_MS = 86_400_000
 MIN_DIAS_HISTORIA = 365        # con menos de un año de datos, la fábrica no tiene con qué trabajar
 MAX_FALTANTES = 0.02           # más de 2% de velas faltantes = datos rotos
 MAX_DIAS_SIN_CICLO = 8         # el ciclo es semanal: más de 8 días sin correr = algo lo frena
+VENTANA_ACTIVIDAD_DIAS = 7     # el chequeo de actividad mira los últimos días, no desde la fecha de inicio (que
+                               # puede ser vieja si el bot se copió de otra cuenta): así no canta falsas alarmas
 MIN_DISCO_LIBRE_GB = 2.0
 
 
@@ -110,7 +112,9 @@ def revisar_bots(bots: list, ahora_ms: int) -> tuple:
         n_bt = len(b.get("r_backtest") or [])
         if len(dias_bt) >= 2 and n_bt:
             span = (pd.Timestamp(dias_bt[-1]) - pd.Timestamp(dias_bt[0])).days or 1
-            esperadas = n_bt / span * vivo_ms / DIA_MS
+            # Actividad esperada en la ventana reciente (no desde `desde`, que puede ser una fecha vieja).
+            vivo_efectivo = min(vivo_ms, VENTANA_ACTIVIDAD_DIAS * DIA_MS)
+            esperadas = n_bt / span * vivo_efectivo / DIA_MS
             hechas = len(b.get("trades") or []) + (1 if b.get("posicion") else 0)
             if esperadas >= 4 and hechas == 0:
                 problemas.append(f"{nombre}: según sus pruebas ya debería haber operado unas {esperadas:.0f} veces y no "
