@@ -265,6 +265,16 @@ class Liga:
         base = float(f.get("capital")) if f.get("activo") and f.get("capital") else float(self.R["capital_inicial"])
         return C.capital_base(base, self.e["cuenta"]["equity"])
 
+    def apalancamiento(self) -> float:
+        """Tope de apalancamiento para el tamaño de la operación. En modo examen de fondeo se puede fijar uno
+        propio (`fondeo.apalancamiento`) sin tocar el de la cuenta de Binance; por defecto es el mismo (3x), así
+        que NO cambia nada hasta que John decida subirlo con datos. NO sube el riesgo por operación (eso lo marca
+        el stop y el `riesgo_pct`): solo evita que el tope achique una operación de stop muy ajustado."""
+        f = self.cfg.get("fondeo") or {}
+        if f.get("activo") and f.get("apalancamiento"):
+            return float(f["apalancamiento"])
+        return float(self.R["apalancamiento_max"])
+
     def retornos_bt(self, bot) -> list:
         if bot.get("r_backtest"):
             return [r * self.riesgo_frac for r in bot["r_backtest"]]
@@ -413,7 +423,7 @@ class Liga:
         if not min_nocional:
             return True
         capital = self.capital()
-        maximo = capital * self.R["apalancamiento_max"]
+        maximo = capital * self.apalancamiento()
         if min_nocional > maximo:
             return False
         s = bot["estrategia"]["salidas"]
@@ -758,7 +768,7 @@ class Liga:
                                                          f"a más de {self.R['riesgo_total_max_pct']}%: no entra.")
                 return
             min_q, min_n = self.mercado.limites(bot["simbolo"])
-            cantidad, motivo = C.tamano(riesgo, niv["dist"], precio, capital, self.R["apalancamiento_max"],
+            cantidad, motivo = C.tamano(riesgo, niv["dist"], precio, capital, self.apalancamiento(),
                                         lambda q: self.mercado.ajustar(bot["simbolo"], q), min_q, min_n)
             if not cantidad:
                 self._senal_perdida(bot, lado, f"no llega al mínimo de Binance ({motivo})")

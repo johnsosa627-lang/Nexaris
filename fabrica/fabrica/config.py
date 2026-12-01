@@ -25,4 +25,6 @@ def cargar_config(ruta: str = None) -> dict:
         cfg.setdefault("fondeo", {})["activo"] = os.getenv("FONDEO_ACTIVO", "").strip().lower() in ("1", "true", "si", "sí", "yes")
     if os.getenv("FONDEO_CAPITAL"):
         cfg.setdefault("fondeo", {})["capital"] = float(os.getenv("FONDEO_CAPITAL"))
+    if os.getenv("FONDEO_APALANCAMIENTO"):
+        cfg.setdefault("fondeo", {})["apalancamiento"] = float(os.getenv("FONDEO_APALANCAMIENTO"))
     return cfg
