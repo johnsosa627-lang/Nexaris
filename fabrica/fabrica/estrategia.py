@@ -55,12 +55,14 @@ ESTOCASTICO = [(14, 20), (14, 30), (5, 20)]  # (velas, nivel de sobreventa)
 
 DISPARADORES = ["cruce_medias", "cruce_precio_media", "cruce_macd", "ruptura_donchian", "rebote_bollinger", "rsi_cruce",
                 "retroceso_rsi", "ruptura_compresion", "cambio_supertrend", "ruptura_nube", "ruptura_rango", "ruptura_apertura",
-                "sopa_tortuga", "extremo_cierres", "ruptura_keltner", "cruce_estocastico", "barra_interior", "cruce_vwap"]
+                "sopa_tortuga", "extremo_cierres", "ruptura_keltner", "cruce_estocastico", "barra_interior", "cruce_vwap",
+                "funding_extremo"]
 FILTROS = ["tendencia", "rsi_filtro", "adx_filtro", "volumen_filtro", "di_filtro",
            "funding_filtro", "btc_tendencia", "miedo_codicia", "horario", "volatilidad"]
 # Datos de afuera del gráfico: la fábrica los prueba igual que todo; si no sirven, los descarta
-EXTERNOS = {"funding_filtro", "btc_tendencia", "miedo_codicia"}
+EXTERNOS = {"funding_filtro", "btc_tendencia", "miedo_codicia", "funding_extremo"}
 FUNDING_NIVEL = [-0.01, 0.0, 0.01, 0.03]   # % por cada 8 horas
+FUNDING_EXTREMO_NIVEL = [0.03, 0.05, 0.1]  # % por 8h: funding "de un lado y pagando de más" (contrarian)
 FNG_NIVEL = [20, 30, 40, 50, 60, 70, 80]
 
 
@@ -290,6 +292,12 @@ def condicion(ctx: Contexto, cond: dict, lado: int) -> np.ndarray:
     if t == "funding_filtro":  # compra si los que apuestan a la suba no están pagando de más (y espejo)
         f = ctx.ind("ext", "funding")
         return (f < cond["nivel"]).to_numpy() if lado == 1 else (f > -cond["nivel"]).to_numpy()
+    if t == "funding_extremo":  # disparador contrarian: el funding tocó un extremo (todos de un lado, pagando de más)
+        f = ctx.ind("ext", "funding")
+        nivel = cond["nivel"]
+        # long cuando el funding se vuelve muy NEGATIVO (los cortos pagan → posible rebote al alza); short, espejo
+        return _cruza_abajo(f, pd.Series(-nivel, index=f.index)) if lado == 1 \
+            else _cruza_arriba(f, pd.Series(nivel, index=f.index))
     if t == "btc_tendencia":  # Bitcoin como líder del mercado
         btc, media = ctx.ind("ext", "btc"), ctx.ind("ext_ema", "btc", cond["n"])
         return (btc > media).to_numpy() if lado == 1 else (btc < media).to_numpy()
@@ -391,6 +399,8 @@ def condicion_aleatoria(rng, tipo: str) -> dict:
         return {"tipo": tipo}
     if tipo == "funding_filtro":
         return {"tipo": tipo, "nivel": _elegir(rng, FUNDING_NIVEL)}
+    if tipo == "funding_extremo":
+        return {"tipo": tipo, "nivel": _elegir(rng, FUNDING_EXTREMO_NIVEL)}
     if tipo == "btc_tendencia":
         return {"tipo": tipo, "n": _elegir(rng, MEDIAS[4:])}
     if tipo == "miedo_codicia":
@@ -471,6 +481,8 @@ def _mover_condicion(rng, cond: dict) -> dict:
         c["mult"] = _vecino(rng, VOL_MULT, c["mult"])
     elif t == "funding_filtro":
         c["nivel"] = _vecino(rng, FUNDING_NIVEL, c["nivel"])
+    elif t == "funding_extremo":
+        c["nivel"] = _vecino(rng, FUNDING_EXTREMO_NIVEL, c["nivel"])
     elif t == "btc_tendencia":
         c["n"] = _vecino(rng, MEDIAS[4:], c["n"])
     elif t == "miedo_codicia":
@@ -660,6 +672,9 @@ def describir_condicion(c: dict) -> str:
         return "los compradores dominan a los vendedores (+DI mayor que -DI)"
     if t == "funding_filtro":
         return f"el funding (lo que pagan los que apuestan a la suba) está por debajo de {c['nivel']}%"
+    if t == "funding_extremo":
+        return (f"el funding tocó un extremo (±{c['nivel']}% por 8h): demasiada gente apostada a un lado y pagando "
+                "de más, que suele terminar en un rebote en contra")
     if t == "btc_tendencia":
         return f"Bitcoin está por encima de su media de {c['n']} velas (el líder del mercado sube)"
     if t == "miedo_codicia":
