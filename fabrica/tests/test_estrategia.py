@@ -60,6 +60,22 @@ def test_condiciones_a_mano():
     assert not E.condicion(ctx, {"tipo": "tendencia", "media": "sma", "n": 20}, -1)[30:].any()
 
 
+def test_funding_extremo_contrarian():
+    from tests.conftest import velas
+    filas = [(10, 10, 10, 10)] * 10
+    # funding: normal, cae a muy negativo en la vela 4 (cruce long) y sube a muy positivo en la 7 (cruce short)
+    fund = np.array([0.0, 0.0, 0.0, 0.0, -0.06, -0.06, 0.0, 0.08, 0.08, 0.0])
+    ctx = E.Contexto(velas(filas), {"funding": fund})
+    cond = {"tipo": "funding_extremo", "nivel": 0.05}
+    largo = E.condicion(ctx, cond, 1)
+    corto = E.condicion(ctx, cond, -1)
+    assert largo[4] and largo.sum() == 1          # cruzó por debajo de -0.05% (cortos pagando) → posible rebote al alza
+    assert corto[7] and corto.sum() == 1          # cruzó por encima de +0.05% (largos pagando) → posible caída
+    assert "funding" in E.describir_condicion({"tipo": "funding_extremo", "nivel": 0.05})
+    # sin datos de funding, no dispara nunca (no rompe)
+    assert not E.condicion(E.Contexto(velas(filas)), cond, 1).any()
+
+
 def test_mutar_cruzar_perturbar_siguen_validas():
     rng = np.random.default_rng(1)
     ctx = E.Contexto(velas_aleatorias(500))
