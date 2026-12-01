@@ -185,6 +185,10 @@ fondeo:
   # Freno gradual del drawdown: cuando la cuenta cae desde su máximo, achica el riesgo hasta este piso (0.25 =
   # 25% del riesgo cerca del límite). Frena de a poco antes de reventar y deja margen para recuperarse. 1.0 = apagado.
   taper_piso: 0.25
+  # Tope de apalancamiento SOLO para el desafío (sin tocar el de Binance). Por defecto 3 = IGUAL que ahora, no
+  # cambia nada. NO sube el riesgo por operación (eso lo fija el stop + riesgo_pct); solo evita que el tope achique
+  # una operación de stop muy ajustado. Subirlo es decisión de John con datos (/examen_prueba). Variable: FONDEO_APALANCAMIENTO.
+  apalancamiento: 3
 
 # Riesgo por bot según lo demostrado en vivo. APAGADO: se activa solo si John lo decide (es subir el riesgo).
 # Con min_operaciones+ en vivo: ganancia comprobada (t >= t_minimo) -> riesgo x factor_bueno; promedio <= 0 ->

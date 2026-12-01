@@ -43,3 +43,19 @@ def test_estado_sin_examen_no_dice_desafio(tmp_path):
     liga = _liga(tmp_path, cfg_fondeo(activo=False, capital_inicial=100))
     txt = liga.texto_estado()
     assert "DESAFÍO DE FONDEO" not in txt
+
+
+def test_apalancamiento_por_defecto_no_cambia(tmp_path):
+    # sin examen usa el de riesgo; con examen y apalancamiento=3 (default) también da 3: NO cambia nada
+    base = _liga(tmp_path / "a", cfg_fondeo(activo=False))
+    assert base.apalancamiento() == base.R["apalancamiento_max"]
+    cfg = cfg_fondeo(activo=True)
+    cfg["fondeo"]["apalancamiento"] = 3
+    assert _liga(tmp_path / "b", cfg).apalancamiento() == 3
+
+
+def test_apalancamiento_del_desafio_se_puede_fijar(tmp_path):
+    # control nuevo: si John decide subirlo en modo examen, se usa ese (sin tocar el de Binance)
+    cfg = cfg_fondeo(activo=True)
+    cfg["fondeo"]["apalancamiento"] = 5
+    assert _liga(tmp_path, cfg).apalancamiento() == 5
