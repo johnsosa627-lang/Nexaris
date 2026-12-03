@@ -61,3 +61,19 @@ def test_sin_estado_avisa_y_no_inventa(tmp_path):
     cfg["datos"]["vivo"] = str(tmp_path / "no_existe")
     txt = SUP.texto(cfg)
     assert "No encontré el estado" in txt and "No invento" in txt
+
+
+def test_comando_inteligencia_llama_la_herramienta_y_envia(monkeypatch):
+    """El comando /inteligencia corre la MISMA herramienta (read-only) y manda el informe; no toca nada más."""
+    import threading
+    import types
+    from fabrica import servicio, supervision
+    enviados = []
+    fake_self = types.SimpleNamespace(cfg={"fondeo": {}}, enviar=enviados.append)
+    monkeypatch.setattr(supervision, "texto", lambda cfg: "INFORME DE PRUEBA")
+    msg = servicio.Servicio.cmd_inteligencia(fake_self)
+    assert "inteligencia" in msg.lower() and "lee" in msg.lower()      # respuesta inmediata
+    for t in threading.enumerate():                                     # esperar el hilo de fondo
+        if t.name == "inteligencia":
+            t.join(3)
+    assert enviados == ["INFORME DE PRUEBA"]                            # mandó exactamente lo que devolvió la herramienta

@@ -219,7 +219,6 @@ def texto(cfg) -> str:
         return "\n".join(L + ["", "⚠️ No encontré el estado en vivo (FABRICA_VIVO). No invento datos."])
 
     # --- A) REAL: foto de la cuenta y las posiciones
-    f = cfg.get("fondeo") or {}
     cta = estado.get("cuenta", {})
     eq, pico = float(cta.get("equity") or 0), float(cta.get("pico") or 0)
     dd = (pico - eq) / pico * 100 if pico else 0

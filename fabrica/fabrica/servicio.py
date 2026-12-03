@@ -343,6 +343,7 @@ class Servicio:
         tg.registrar("/ciclo", self.cmd_ciclo)
         tg.registrar("/salud", lambda a: self.chequeo_salud())
         tg.registrar("/diagnostico", self.cmd_diagnostico)
+        tg.registrar("/inteligencia", self.cmd_inteligencia)
         tg.registrar("/graduacion", lambda a: self.liga.texto_preparacion())
         tg.registrar("/radar", lambda a: self.radar.texto() if self.radar else "El radar externo está apagado (config.yaml).")
         tg.registrar("/clima", lambda a: L.texto_clima())
@@ -376,6 +377,20 @@ class Servicio:
                 self.enviar(f"🎓 No pude correr la prueba del examen: {e}")
         threading.Thread(target=tarea, name="examen_prueba", daemon=True).start()
         return "🎓 Probando si el sistema pasaría el examen de fondeo (con el historial). Te mando el resultado."
+
+    def cmd_inteligencia(self, a=""):
+        """Informe de inteligencia y supervisión (READ-ONLY): lee el estado y los datos y arma un tablero.
+        NO abre/cierra/modifica operaciones, NO cambia estrategias, riesgo ni config. Corre en segundo plano."""
+        from . import supervision
+
+        def tarea():
+            try:
+                self.enviar(supervision.texto(self.cfg))
+            except Exception as e:  # noqa: BLE001
+                log.exception("Falló el informe de inteligencia")
+                self.enviar(f"🧠 No pude armar el informe de inteligencia: {e}")
+        threading.Thread(target=tarea, name="inteligencia", daemon=True).start()
+        return "🧠 Armando el informe de inteligencia (solo lee, no toca nada). Te lo mando en un ratito."
 
     def cmd_ciclo(self, a=""):
         """Correr la fábrica ahora (no toca la plata: solo inventa y examina estrategias)."""
@@ -438,6 +453,7 @@ AYUDA = ("Comandos:\n/estado — prendido o apagado, plata, práctica o real\n/h
          "/ciclo — correr la fábrica ahora (inventar y examinar estrategias)\n"
          "/salud — chequeo: ¿datos completos? ¿la fábrica trabaja? ¿hay disco?\n"
          "/diagnostico — ¿hubo señales que no se operaron? (revisa cada bot)\n"
+         "/inteligencia — informe de supervisión: cuenta, posiciones, mercado y escenarios (solo lee)\n"
          "/graduacion — ¿cuánto falta para poder usar plata real?\n"
          "/pausar — no abrir operaciones nuevas\n/reanudar — seguir\n/cerrar_todo — cerrar todo y pausar")
 
