@@ -3,7 +3,7 @@ lo muestra como DESAFÍO DE FONDEO (no como 'práctica / Demo de Binance')."""
 from fabrica.config import cargar_config
 from fabrica.liga import Liga
 
-from tests.test_vivo import MercadoFalso
+from tests.test_vivo import MercadoFalso, registro
 
 
 def cfg_fondeo(activo=True, capital=5000, capital_inicial=100):
@@ -59,3 +59,38 @@ def test_apalancamiento_del_desafio_se_puede_fijar(tmp_path):
     cfg = cfg_fondeo(activo=True)
     cfg["fondeo"]["apalancamiento"] = 5
     assert _liga(tmp_path, cfg).apalancamiento() == 5
+
+
+# ---------------- Protección: una experimental 🧪 no asciende a titular durante el desafío de fondeo ----------------
+def _trades_practica(rs):
+    """Operaciones de práctica (suplente) con resultado `r` en cada una."""
+    return [{"r": r, "retorno": r / 100, "pnl_usdt": r, "fecha": "2023-11-14T00:00:00+00:00", "rol": "suplente"}
+            for r in rs]
+
+
+def test_exploracion_no_asciende_en_fondeo(tmp_path):
+    """Con el desafío PRENDIDO, una 🧪 que ya gana practicando (5 ops, promedio +0.2R) NO sube a titular."""
+    liga = _liga(tmp_path, cfg_fondeo(activo=True))
+    liga.sincronizar_banco([{**registro(1), "nivel": "exploracion"}])
+    bot = liga.e["bots"]["bot1"]
+    bot["trades"] = _trades_practica([-1.0, -1.0, -1.0, 2.0, 2.0])  # fuera del desafío, esto le daría el lugar
+    liga.completar_titulares()
+    assert bot["rol"] == "suplente"  # el desafío la deja en práctica: no pasó los filtros estrictos
+
+
+def test_estricta_si_asciende_en_fondeo(tmp_path):
+    """La protección no bloquea de más: una ESTRICTA (pasó todos los filtros) SÍ sube a titular en el desafío."""
+    liga = _liga(tmp_path, cfg_fondeo(activo=True))
+    liga.sincronizar_banco([registro(1)])  # sin nivel => estricta
+    liga.completar_titulares()
+    assert liga.e["bots"]["bot1"]["rol"] == "titular"
+
+
+def test_exploracion_asciende_sin_fondeo(tmp_path):
+    """Fuera del desafío (fondeo APAGADO) el comportamiento no cambia: la 🧪 que gana practicando sube como antes."""
+    liga = _liga(tmp_path, cfg_fondeo(activo=False))
+    liga.sincronizar_banco([{**registro(1), "nivel": "exploracion"}])
+    bot = liga.e["bots"]["bot1"]
+    bot["trades"] = _trades_practica([-1.0, -1.0, -1.0, 2.0, 2.0])
+    liga.completar_titulares()
+    assert bot["rol"] == "titular"  # el único cambio es la puerta del fondeo
