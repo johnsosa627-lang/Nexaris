@@ -378,6 +378,10 @@ class Liga:
     def elegible(self, bot, excluir: Optional[str] = None) -> bool:
         if bot["rol"] != "suplente" or bot["posicion"] is not None:
             return False
+        if bot.get("nivel") == "exploracion" and (self.cfg.get("fondeo") or {}).get("activo"):
+            return False  # en el desafío de fondeo la cuenta se trata como capital real: una 🧪 (filtros flojos,
+            # no pasó el examen fuera de muestra ni la prueba anti-suerte) NUNCA es titular. Para operar el desafío
+            # hay que haber pasado los filtros estrictos (nivel != "exploracion").
         if bot.get("nivel") == "exploracion" and self.modo == "real" and not self.graduado(bot):
             return False  # las de filtros flojos solo van a plata real si se graduaron operando en vivo
         if bot.get("nivel") == "exploracion" and not self.probada_en_practica(bot):
