@@ -649,7 +649,7 @@ def test_informe_semanal_no_suma_la_practica_de_un_titular_nuevo(tmp_path):
     bot["trades"] = [{"fecha": hoy, "rol": "suplente", "r": -1.0, "pnl_usdt": -1.0},   # práctica, antes de subir
                      {"fecha": hoy, "rol": "titular", "r": 2.0, "pnl_usdt": 2.0}]
     texto = liga.texto_semana()
-    assert "Resultado de los titulares en 7 días: +2.00 USDT" in texto
+    assert "Resultado neto de los titulares en 7 días: +2.00 USDT" in texto
     assert "cuando era suplente" in texto
     assert "1 operaciones en vivo, 1 ganadas" in liga.texto_bots()
 
