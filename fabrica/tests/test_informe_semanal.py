@@ -12,8 +12,8 @@ def _preparar(tmp_path):
     return liga, mensajes, t
 
 
-def _trade(fecha, pnl, r, cantidad=1.0, entrada=100.0, salida=110.0):
-    return {"fecha": fecha, "rol": "titular", "modo": "testnet", "lado": 1, "entrada": entrada,
+def _trade(fecha, pnl, r, cantidad=1.0, entrada=100.0, salida=110.0, rol="titular"):
+    return {"fecha": fecha, "rol": rol, "modo": "testnet", "lado": 1, "entrada": entrada,
             "salida": salida, "cantidad": cantidad, "r": r, "retorno": r * 0.003, "pnl_usdt": pnl, "motivo": "tp"}
 
 
@@ -46,6 +46,21 @@ def test_comision_estimada_coincide_con_la_formula(tmp_path):
     liga.e["bots"]["bot2"]["trades"] = []
     # comisión = 0,05% * cantidad * (entrada + salida) = 0.0005 * 2 * 220 = 0.22
     assert "~0.22 USDT" in liga.texto_semana()
+
+
+def test_comision_no_cuenta_operaciones_de_suplente(tmp_path):
+    """Las comisiones estimadas deben contar SOLO las operaciones del período con rol titular, igual que el
+    neto. Una operación hecha cuando el bot era suplente (práctica) NO debe sumar comisión."""
+    liga, _, _ = _preparar(tmp_path)
+    b1 = liga.e["bots"]["bot1"]
+    b1["trades"] = [
+        _trade("2023-11-12T10:00:00", +1.0, +1.0, cantidad=2.0, entrada=100.0, salida=120.0),            # titular → 0.22
+        _trade("2023-11-12T11:00:00", +9.0, +3.0, cantidad=10.0, entrada=100.0, salida=120.0, rol="suplente"),  # práctica → NO cuenta (sería 1.10)
+    ]
+    liga.e["bots"]["bot2"]["trades"] = []
+    texto = liga.texto_semana()
+    assert "~0.22 USDT" in texto       # solo la del titular
+    assert "~1.32 USDT" not in texto   # no suma la de suplente (0.22 + 1.10)
 
 
 def test_operaciones_viejas_no_cuentan(tmp_path):

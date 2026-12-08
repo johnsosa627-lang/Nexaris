@@ -1155,9 +1155,11 @@ class Liga:
         lineas.append(f"Drawdown (caída desde el máximo): {self.caida_desde_pico_pct():.1f}% "
                       f"(máximo {c['pico']:.2f} → ahora {c['equity']:.2f}).")
         # Comisiones ESTIMADAS: 0,05%/lado sobre el nocional (el sistema no guarda la comisión real por operación).
+        # Mismo filtro que el neto: solo operaciones del período y hechas con rol titular (NO las de práctica
+        # como suplente), con el mismo conjunto de bots que mira `_stats`.
         comision_est = sum(self.comision * (t.get("cantidad") or 0) * ((t.get("entrada") or 0) + (t.get("salida") or 0))
-                           for b in self.bots("titular")
-                           for t in b["trades"] if t["fecha"] >= desde and t.get("modo") != "real")
+                           for b in self.bots("titular") + self.bots("suplente")
+                           for t in b["trades"] if t["fecha"] >= desde and t.get("rol") == "titular")
         lineas.append(f"Comisiones ESTIMADAS pagadas: ~{comision_est:.2f} USDT "
                       f"(estimación 0,05%/lado; el funding no se mide).")
         lineas += self._texto_ejecucion()
