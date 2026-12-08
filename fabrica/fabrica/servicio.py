@@ -24,6 +24,23 @@ from .examen import banco
 
 log = logging.getLogger("fabrica")
 
+# Alerta preventiva de drawdown (NO es un parámetro de trading: no cambia riesgo, stops ni frenos).
+# Escalera de la cuenta de evaluación, medido desde el pico (el desafío usa límite 'trailing'):
+#   4,0% = aviso preventivo (esta constante)  →  4,8% = Nexaris ya frena solo (margen_freno 0,8 × 6%)
+#   →  6,0% = límite duro del desafío (perdida_total_pct). El aviso llega ANTES del más restrictivo.
+ALERTA_DD_PCT = 4.0
+
+
+def decidir_alerta_dd(caida_pct: float, alerta_activa: bool, umbral: float = ALERTA_DD_PCT):
+    """Decide si mandar el aviso preventivo de drawdown y cuál es el nuevo estado del candado por episodio.
+    Avisa UNA vez al cruzar el umbral hacia arriba; no repite hasta que la caída baja del umbral (se recupera).
+    Devuelve (enviar: bool, nueva_alerta_activa: bool)."""
+    if caida_pct >= umbral and not alerta_activa:
+        return True, True
+    if caida_pct < umbral and alerta_activa:
+        return False, False
+    return False, alerta_activa
+
 
 def texto_error(e: Exception) -> str:
     """Aviso de Telegram para un error del bucle, en palabras simples cuando es un corte con Binance."""
@@ -168,6 +185,14 @@ class Servicio:
         if local.hour >= self.S["hora_resumen"] and t.get("noche") != local.date().isoformat():
             t["noche"] = local.date().isoformat()
             self.enviar(self.liga.texto_noche())
+
+        # Alerta preventiva de drawdown: avisa UNA vez al cruzar el umbral y no repite hasta que se recupera.
+        caida = self.liga.caida_desde_pico_pct()
+        enviar_alerta, t["alerta_dd"] = decidir_alerta_dd(caida, bool(t.get("alerta_dd")))
+        if enviar_alerta:
+            self.enviar(f"⚠️ Aviso preventivo: la cuenta cayó {caida:.1f}% desde su máximo "
+                        f"(aviso al {ALERTA_DD_PCT:.0f}%). Nexaris empieza a frenar solo al 4,8% y el límite del "
+                        f"desafío es 6%. Todavía hay margen; te aviso para que estés al tanto.")
         self.liga.guardar()
 
     def chequeo_salud(self, avisar: bool = False) -> str:
