@@ -1055,6 +1055,13 @@ class Liga:
             partes.append("Sin cambios en el equipo. Todo en orden." if not self.puede_operar() else f"Ojo: {self.puede_operar()}.")
         return "\n".join(partes)
 
+    def caida_desde_pico_pct(self, real: bool = False) -> float:
+        """Caída actual desde el máximo histórico de la cuenta, en %. Es la misma medida que usa el desafío
+        (límite 'trailing' desde el pico) y el freno total. 0 si está en su máximo o no hay pico."""
+        c = self.e["cuenta_real"] if real else self.e["cuenta"]
+        pico = c.get("pico") or 0.0
+        return (pico - c["equity"]) / pico * 100 if pico > 0 else 0.0
+
     def graduado(self, bot) -> bool:
         """¿Demostró en vivo que gana? Estrictas: 30+ operaciones ganando como en sus pruebas.
         🧪: más exigente, 30+ operaciones (config) y una prueba estadística de que su ganancia no es casualidad."""
@@ -1138,9 +1145,21 @@ class Liga:
                 if rol == "titular":
                     total += pnl
                 como = rol if rol == b["rol"] else f"{b['rol']}, cuando era {rol}"
+                usdt = f" · {pnl:+.2f} USDT" if rol == "titular" else ""
                 lineas.append(f"• {b['id']} ({como}, {_moneda(b['simbolo'])} {b['tf']}): {n} operaciones, "
-                              f"{g} ganadas, {r:+.1f}R")
-        lineas.insert(1, f"Resultado de los titulares en 7 días: {total:+.2f} USDT. Cuenta: {self.e['cuenta']['equity']:.2f} USDT.")
+                              f"{g} ganadas, {r:+.1f}R{usdt}")
+        lineas.insert(1, f"Resultado neto de los titulares en 7 días: {total:+.2f} USDT (ya con comisiones "
+                         f"descontadas; NO incluye funding). Cuenta: {self.e['cuenta']['equity']:.2f} USDT.")
+        # Drawdown desde el máximo (la misma medida que el límite 'trailing' del desafío).
+        c = self.e["cuenta"]
+        lineas.append(f"Drawdown (caída desde el máximo): {self.caida_desde_pico_pct():.1f}% "
+                      f"(máximo {c['pico']:.2f} → ahora {c['equity']:.2f}).")
+        # Comisiones ESTIMADAS: 0,05%/lado sobre el nocional (el sistema no guarda la comisión real por operación).
+        comision_est = sum(self.comision * (t.get("cantidad") or 0) * ((t.get("entrada") or 0) + (t.get("salida") or 0))
+                           for b in self.bots("titular")
+                           for t in b["trades"] if t["fecha"] >= desde and t.get("modo") != "real")
+        lineas.append(f"Comisiones ESTIMADAS pagadas: ~{comision_est:.2f} USDT "
+                      f"(estimación 0,05%/lado; el funding no se mide).")
         lineas += self._texto_ejecucion()
         hechos = [e["texto"].split("\n")[0] for e in self.e["eventos"] if e["fecha"] >= desde
                   and e["texto"][:2] in ("⬆️", "👴", "🔄", "🧯", "🛑", "🆕")]
