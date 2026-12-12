@@ -182,6 +182,24 @@ Riesgo: lo máximo que se pierde en cada intento es lo que cuesta el examen.
 - **"Te pruebo tu estrategia":** vender por Telegram informes del probador anti-suerte para la estrategia que pida el cliente (sin manejar plata ni claves de nadie; consultar con un contador antes de cobrar).
 - **Oro, Nasdaq y acciones:** necesitan años de historia y otro bróker para acciones.
 
+### Estrategias candidatas para la fase post-fondeo (diversificación/escalabilidad)
+
+De un estudio **solo lectura** (`fabrica/estudio_rentables.py`, 12/12/2026) surgieron dos fórmulas nuevas que son **rentables, robustas y poco correlacionadas** con los 8 titulares. **No sirven para el fondeo de ahora** (ganan menos que los titulares, así que sumarlas baja la chance de aprobar la carrera a +10%), pero se guardan para cuando haya que **diversificar y escalar** (plata más grande o varias cuentas separadas), donde baja correlación y drawdown valen más que la velocidad.
+
+- **rebote_volumen:** neto **+4,6%**, Profit Factor **1,12**, correlación con los titulares **0,17** (muy baja). Positivo en las dos mitades del período (1ª +4,6% / 2ª +0,1%), 195 operaciones, caída máxima −8,2%.
+- **rebote_divergencia:** neto **+3,9%**, Profit Factor **1,13**, correlación **0,42**. Positivo en las dos mitades (1ª +0,4% / 2ª +3,5%), 149 operaciones, caída máxima −6,8%.
+
+**Condiciones de la prueba:** medición **fuera de muestra** (últimos 6 meses reservados), con **todos los costos** (comisión, deslizamiento y funding), usando los filtros y las salidas reales de Nexaris. Selección en entrenamiento y medición aparte. Se probaron ~700 combinaciones por fórmula, quedándose con la mejor.
+
+**Limitaciones (honestas):** probar muchas combinaciones y quedarse con la mejor infla la suerte; por eso se exigió que ganara en las **dos mitades** del período, pero eso es robustez mínima, **no certeza** — la prueba de verdad es en vivo. Al sumarlas a los titulares, la aprobación del fondeo **baja** (−30 y −25 puntos): rentables sí, pero no aceleran la aprobación hoy.
+
+**Queda expresamente establecido:**
+
+1. **No se incorporan** a los 8 titulares actuales.
+2. **No modifican** el riesgo del 0,30%.
+3. **No se ejecutan** en la cuenta real.
+4. Se **reservan** para una futura etapa de diversificación y escalabilidad.
+
 ## Cómo trabajamos (para la IA que me ayude)
 
 - Yo (John) mando fotos de Telegram (/estado, /bots, /informe, /fabrica, /salud, /diagnostico y el resumen de las 22 h). La IA las lee, explica en simple, **detecta cualquier cosa rara** y, si es un error del sistema, lo arregla en el código, corre los tests, sube el cambio (rama de trabajo → pull request → merge a `main`) y me da el comando de actualización.
