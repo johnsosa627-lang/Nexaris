@@ -72,3 +72,31 @@ def test_informe_telegram_sin_recomendaciones():
     txt = lab.informe_telegram("2026-12-12", resultados)
     assert "Ninguna mejora robusta" in txt
     assert "no operó ni tocó producción" in txt.lower() or "no operó" in txt
+
+
+def test_avisar_fallo_manda_telegram(monkeypatch):
+    enviados = []
+
+    class FakeTG:
+        def __init__(self, token, chat):
+            self.activo = bool(token and chat)
+
+        def enviar(self, texto):
+            enviados.append(texto)
+
+    monkeypatch.setattr(lab, "Telegram", FakeTG)
+    monkeypatch.setenv("TELEGRAM_TOKEN", "123:abc")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "999")
+    lab._avisar_fallo(RuntimeError("explotó"))
+    assert enviados and "falló" in enviados[0].lower()
+    assert "explotó" in enviados[0]
+
+
+def test_avisar_fallo_nunca_levanta(monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("sin red")
+
+    monkeypatch.setattr(lab, "Telegram", boom)
+    monkeypatch.setenv("TELEGRAM_TOKEN", "123:abc")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "999")
+    lab._avisar_fallo(RuntimeError("x"))  # no debe levantar
