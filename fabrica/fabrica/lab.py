@@ -194,15 +194,26 @@ def main():
 
 # ============================================================================
 # INSTALACIÓN DE LA AUTOMATIZACIÓN (se hace UNA vez en el VPS, no la hace el código):
-#   Agregar al cron del host, cada lunes 09:40 de Uruguay, con prioridad baja para no molestar al bot en vivo,
-#   y con flock para que NUNCA haya dos corridas a la vez:
+#   El cron llama al lanzador del host lab_cron.sh (está en el repo, junto a este paquete). Ese
+#   lanzador corre Lab adentro del contenedor y, si el lanzamiento falla porque el contenedor está
+#   caído o Docker no responde, avisa por Telegram SIN depender de que Lab haya arrancado.
 #
-#   CRON_TZ=America/Montevideo
-#   40 9 * * 1  /usr/bin/flock -n /tmp/nexaris_lab.lock docker exec $(docker ps -q -f name=orangutanjh_fabrica | head -1) nice -n 19 python -m fabrica.lab >> /var/log/nexaris_lab.log 2>&1
+#   1) Bajar el lanzador al host (una vez; repetir tras cada cambio del script):
+#        sudo curl -fsSL https://raw.githubusercontent.com/johnsosa627-lang/Nexaris/main/fabrica/lab_cron.sh \
+#             -o /usr/local/bin/nexaris_lab_cron.sh && sudo chmod +x /usr/local/bin/nexaris_lab_cron.sh
 #
-#   - CRON_TZ fija la hora a Montevideo (09:40). En UTC sería «40 12 * * 1».
+#   2) Crear el archivo de credenciales del host (NO va al repo; solo el dueño lo lee):
+#        sudo nano /etc/nexaris_lab.env   ->   TELEGRAM_TOKEN=...   y   TELEGRAM_CHAT_ID=...
+#        sudo chmod 600 /etc/nexaris_lab.env
+#
+#   3) Agregar al crontab (sudo crontab -e), cada lunes 09:40 de Uruguay, prioridad baja, sin solapar:
+#        CRON_TZ=America/Montevideo
+#        PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+#        40 9 * * 1  /usr/bin/flock -n /tmp/nexaris_lab.lock /usr/local/bin/nexaris_lab_cron.sh
+#
 #   - flock -n: si una corrida anterior sigue viva, la nueva NO arranca (sin solapamiento).
-#   - Si un estudio falla, Lab avisa por Telegram en el informe; si Lab se cae entero, _avisar_fallo avisa igual.
+#   - Cobertura de fallos: estudio que falla -> informe con "⚠️ Estudios con problemas"; Lab se cae
+#     adentro -> _avisar_fallo (código 3); contenedor caído / Docker no responde -> lo avisa lab_cron.sh.
 # ============================================================================
 
 
@@ -210,5 +221,9 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as e:  # noqa: BLE001
-        _avisar_fallo(e)  # avisa por Telegram ante una caída total
-        raise  # re-lanza para salir con código != 0 (el cron también lo ve como fallo)
+        import traceback
+        traceback.print_exc()   # queda en el log del laboratorio
+        _avisar_fallo(e)        # avisa por Telegram ante una caída interna
+        # Sale con código 3 = "me caí pero YA avisé". El lanzador del host (lab_cron.sh) lo
+        # distingue de un fallo de lanzamiento (contenedor caído) para no mandar un aviso repetido.
+        sys.exit(3)
