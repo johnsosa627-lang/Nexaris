@@ -140,6 +140,24 @@ def informe_telegram(fecha: str, resultados: list) -> str:
     return "\n".join(L)
 
 
+def _avisar_fallo(e: BaseException):
+    """Mejor esfuerzo: si Lab se cae ENTERO (no un estudio, sino el propio main), intenta avisar por Telegram
+    antes de salir con error. Si ni siquiera puede avisar, lo deja en el log (el cron lo captura)."""
+    try:
+        try:
+            cfg = cargar_config()
+        except Exception:  # noqa: BLE001
+            cfg = {}
+        token = limpiar_token(os.getenv("TELEGRAM_TOKEN", ""))
+        chat = os.getenv("TELEGRAM_CHAT_ID") or str((cfg.get("servicio") or {}).get("telegram_chat_id") or "")
+        tg = Telegram(token, chat)  # solo ENVIAR
+        if tg.activo:
+            tg.enviar(f"⚠️ NEXARIS LAB falló al ejecutarse: {type(e).__name__}: {e}\n"
+                      "No operó ni tocó producción. Revisá el log del laboratorio en el VPS.")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def main():
     cfg = cargar_config()
     lab = carpeta_lab()
@@ -176,14 +194,38 @@ def main():
 
 # ============================================================================
 # INSTALACIÓN DE LA AUTOMATIZACIÓN (se hace UNA vez en el VPS, no la hace el código):
-#   Agregar al cron del host una línea que corra el laboratorio cada lunes a la mañana (Uruguay), con prioridad
-#   baja para no molestar al bot en vivo:
+#   El cron llama al lanzador del host lab_cron.sh (está en el repo, junto a este paquete). Ese
+#   lanzador corre Lab adentro del contenedor y, si el lanzamiento falla porque el contenedor está
+#   caído o Docker no responde, avisa por Telegram SIN depender de que Lab haya arrancado.
 #
-#   40 12 * * 1  docker exec $(docker ps -q -f name=orangutanjh_fabrica | head -1) nice -n 19 python -m fabrica.lab
+#   1) Bajar el lanzador al host (una vez; repetir tras cada cambio del script):
+#        sudo curl -fsSL https://raw.githubusercontent.com/johnsosa627-lang/Nexaris/main/fabrica/lab_cron.sh \
+#             -o /usr/local/bin/nexaris_lab_cron.sh && sudo chmod +x /usr/local/bin/nexaris_lab_cron.sh
 #
-#   (12:40 UTC = 09:40 de Uruguay. Ajustar si se quiere otra hora.)
+#   2) Crear el archivo de credenciales del host (NO va al repo; debe ser de root y 600):
+#        sudo nano /etc/nexaris_lab.env   ->   TELEGRAM_TOKEN=...   y   TELEGRAM_CHAT_ID=...
+#        sudo chown root:root /etc/nexaris_lab.env && sudo chmod 600 /etc/nexaris_lab.env
+#      (Si no es de root y 600/400, el lanzador NO lo carga: no manda el aviso, pero no corre riesgo.)
+#
+#   3) Agregar al crontab (sudo crontab -e), cada lunes 09:40 de Uruguay, prioridad baja:
+#        CRON_TZ=America/Montevideo
+#        PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+#        40 9 * * 1  /usr/local/bin/nexaris_lab_cron.sh
+#
+#   - El flock va DENTRO del lanzador: nunca dos corridas a la vez, ni desde el cron ni a mano.
+#   - Cobertura de fallos: estudio que falla -> informe con "⚠️ Estudios con problemas"; Lab se cae
+#     adentro -> _avisar_fallo (código 3); contenedor caído / Docker no responde -> lo avisa lab_cron.sh,
+#     que además confirma que Telegram aceptó el mensaje (HTTP 200 + "ok":true) antes de darlo por enviado.
 # ============================================================================
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:  # noqa: BLE001
+        import traceback
+        traceback.print_exc()   # queda en el log del laboratorio
+        _avisar_fallo(e)        # avisa por Telegram ante una caída interna
+        # Sale con código 3 = "me caí pero YA avisé". El lanzador del host (lab_cron.sh) lo
+        # distingue de un fallo de lanzamiento (contenedor caído) para no mandar un aviso repetido.
+        sys.exit(3)

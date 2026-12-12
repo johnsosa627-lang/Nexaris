@@ -1,6 +1,8 @@
 """Pruebas de Nexaris Lab: controles de seguridad y utilidades (sin correr estudios pesados)."""
 import json
 import os
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -72,3 +74,48 @@ def test_informe_telegram_sin_recomendaciones():
     txt = lab.informe_telegram("2026-12-12", resultados)
     assert "Ninguna mejora robusta" in txt
     assert "no operó ni tocó producción" in txt.lower() or "no operó" in txt
+
+
+def test_avisar_fallo_manda_telegram(monkeypatch):
+    enviados = []
+
+    class FakeTG:
+        def __init__(self, token, chat):
+            self.activo = bool(token and chat)
+
+        def enviar(self, texto):
+            enviados.append(texto)
+
+    monkeypatch.setattr(lab, "Telegram", FakeTG)
+    monkeypatch.setenv("TELEGRAM_TOKEN", "123:abc")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "999")
+    lab._avisar_fallo(RuntimeError("explotó"))
+    assert enviados and "falló" in enviados[0].lower()
+    assert "explotó" in enviados[0]
+
+
+def test_avisar_fallo_nunca_levanta(monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("sin red")
+
+    monkeypatch.setattr(lab, "Telegram", boom)
+    monkeypatch.setenv("TELEGRAM_TOKEN", "123:abc")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "999")
+    lab._avisar_fallo(RuntimeError("x"))  # no debe levantar
+
+
+def test_main_se_ejecuta_una_sola_vez():
+    """El bloque __main__ debe invocar main() EXACTAMENTE una vez (guarda contra doble ejecución)."""
+    fuente = Path(lab.__file__).read_text(encoding="utf-8")
+    marca = 'if __name__ == "__main__":'
+    assert marca in fuente
+    bloque = fuente[fuente.index(marca):]       # el guard __main__ y su cuerpo, hasta el final del archivo
+    llamadas = []
+    ns = {
+        "__name__": "__main__",
+        "main": lambda: llamadas.append(1),
+        "_avisar_fallo": lambda e: None,
+        "sys": sys,
+    }
+    exec(compile(bloque, lab.__file__, "exec"), ns)
+    assert llamadas == [1]       # ni cero ni dos: exactamente una ejecución
