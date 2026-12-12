@@ -202,18 +202,20 @@ def main():
 #        sudo curl -fsSL https://raw.githubusercontent.com/johnsosa627-lang/Nexaris/main/fabrica/lab_cron.sh \
 #             -o /usr/local/bin/nexaris_lab_cron.sh && sudo chmod +x /usr/local/bin/nexaris_lab_cron.sh
 #
-#   2) Crear el archivo de credenciales del host (NO va al repo; solo el dueño lo lee):
+#   2) Crear el archivo de credenciales del host (NO va al repo; debe ser de root y 600):
 #        sudo nano /etc/nexaris_lab.env   ->   TELEGRAM_TOKEN=...   y   TELEGRAM_CHAT_ID=...
-#        sudo chmod 600 /etc/nexaris_lab.env
+#        sudo chown root:root /etc/nexaris_lab.env && sudo chmod 600 /etc/nexaris_lab.env
+#      (Si no es de root y 600/400, el lanzador NO lo carga: no manda el aviso, pero no corre riesgo.)
 #
-#   3) Agregar al crontab (sudo crontab -e), cada lunes 09:40 de Uruguay, prioridad baja, sin solapar:
+#   3) Agregar al crontab (sudo crontab -e), cada lunes 09:40 de Uruguay, prioridad baja:
 #        CRON_TZ=America/Montevideo
 #        PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-#        40 9 * * 1  /usr/bin/flock -n /tmp/nexaris_lab.lock /usr/local/bin/nexaris_lab_cron.sh
+#        40 9 * * 1  /usr/local/bin/nexaris_lab_cron.sh
 #
-#   - flock -n: si una corrida anterior sigue viva, la nueva NO arranca (sin solapamiento).
+#   - El flock va DENTRO del lanzador: nunca dos corridas a la vez, ni desde el cron ni a mano.
 #   - Cobertura de fallos: estudio que falla -> informe con "⚠️ Estudios con problemas"; Lab se cae
-#     adentro -> _avisar_fallo (código 3); contenedor caído / Docker no responde -> lo avisa lab_cron.sh.
+#     adentro -> _avisar_fallo (código 3); contenedor caído / Docker no responde -> lo avisa lab_cron.sh,
+#     que además confirma que Telegram aceptó el mensaje (HTTP 200 + "ok":true) antes de darlo por enviado.
 # ============================================================================
 
 
