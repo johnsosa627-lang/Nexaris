@@ -31,8 +31,9 @@ from .telegram import Telegram, limpiar_token
 
 PUEDE_OPERAR = False  # fijo: el laboratorio NUNCA opera.
 
-# Estudios (solo lectura) que corre cada semana. Se pueden cambiar con FABRICA_LAB_ESTUDIOS (coma).
-ESTUDIOS_POR_DEFECTO = ["estudio_rentables.py", "estudio_mejoras_rentabilidad.py"]
+# Estudios (solo lectura) que corre cada semana, como módulos del paquete (viajan en la imagen Docker).
+# Se pueden cambiar con FABRICA_LAB_ESTUDIOS (coma).
+ESTUDIOS_POR_DEFECTO = ["fabrica.estudio_rentables", "fabrica.estudio_mejoras_rentabilidad"]
 
 TIEMPO_MAX_ESTUDIO = 1800  # segundos por estudio
 CLAVES_PELIGROSAS = ("BINANCE_API_KEY", "BINANCE_API_SECRET", "BYBIT_API_KEY", "BYBIT_API_SECRET")
@@ -69,20 +70,18 @@ def _entorno_seguro() -> dict:
     return env
 
 
-def correr_estudio(nombre: str, env: dict) -> dict:
-    """Corre un estudio como proceso aparte (aislado) y captura su salida. Nunca levanta: devuelve el error."""
-    ruta = RAIZ / nombre
-    if not ruta.exists():
-        return {"estudio": nombre, "ok": False, "salida": f"(no existe {nombre})"}
+def correr_estudio(modulo: str, env: dict) -> dict:
+    """Corre un estudio del paquete (python -m <modulo>) como proceso aparte (aislado) y captura su salida.
+    Nunca levanta: devuelve el error. Los estudios viven dentro del paquete, así que viajan en la imagen."""
     try:
-        r = subprocess.run([sys.executable, str(ruta)], cwd=str(RAIZ), env=env,
+        r = subprocess.run([sys.executable, "-m", modulo], cwd=str(RAIZ), env=env,
                            capture_output=True, text=True, timeout=TIEMPO_MAX_ESTUDIO)
         salida = (r.stdout or "") + (("\n[errores]\n" + r.stderr) if r.returncode != 0 and r.stderr else "")
-        return {"estudio": nombre, "ok": r.returncode == 0, "salida": salida.strip()}
+        return {"estudio": modulo, "ok": r.returncode == 0, "salida": salida.strip()}
     except subprocess.TimeoutExpired:
-        return {"estudio": nombre, "ok": False, "salida": f"(se pasó de {TIEMPO_MAX_ESTUDIO}s y se cortó)"}
+        return {"estudio": modulo, "ok": False, "salida": f"(se pasó de {TIEMPO_MAX_ESTUDIO}s y se cortó)"}
     except Exception as e:  # noqa: BLE001
-        return {"estudio": nombre, "ok": False, "salida": f"(error: {e})"}
+        return {"estudio": modulo, "ok": False, "salida": f"(error: {e})"}
 
 
 def extraer_recomendaciones(salida: str) -> list:
