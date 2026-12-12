@@ -35,7 +35,7 @@ from fabrica import generador as G
 DIA_MS = 86_400_000
 RIESGO = 0.30
 MAX_ARRANQUES = 400
-N_CANDIDATOS = 200      # combinaciones de filtros/salidas probadas por gatillo y símbolo (como un mini-ciclo)
+N_CANDIDATOS = 120      # combinaciones de filtros/salidas probadas por gatillo y símbolo (como un mini-ciclo)
 MIN_OPS_IS = 100        # referencia de operaciones para el fitness (igual criterio que la fábrica)
 MIN_ACEPTA_IS = 30      # mínimo de operaciones en entrenamiento para tomar en serio una candidata
 MAX_FILTROS = 2
