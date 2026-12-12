@@ -21,19 +21,30 @@ set -u
 
 ENV_FILE="${NEXARIS_LAB_ENV:-/etc/nexaris_lab.env}"
 LOG="${NEXARIS_LAB_LOG:-/var/log/nexaris_lab.log}"
-LOCK="${NEXARIS_LAB_LOCK:-/tmp/nexaris_lab.lock}"
+# /run es de root y NO escribible por otros usuarios: evita archivos de bloqueo manipulados
+# en /tmp o /run/lock (world-writable). El cron corre como root, así que puede crearlo.
+LOCK="${NEXARIS_LAB_LOCK:-/run/nexaris_lab.lock}"
 NOMBRE="${NEXARIS_LAB_CONTENEDOR:-orangutanjh_fabrica}"
 DUENO_ESPERADO="${NEXARIS_LAB_OWNER_UID:-0}"   # 0 = root. Configurable solo para pruebas.
 
 log() { echo "$(date -u '+%Y-%m-%d %H:%M:%S UTC') $1" >> "$LOG" 2>/dev/null; }
 
-# flock DENTRO del lanzador: evita dos corridas a la vez tanto desde el cron como a mano.
-if command -v flock >/dev/null 2>&1; then
-    exec 9>"$LOCK" 2>/dev/null || true
-    if ! flock -n 9 2>/dev/null; then
-        log "otra corrida sigue viva; se omite esta ejecución (flock)."
-        exit 0
-    fi
+# --- Bloqueo OBLIGATORIO y a prueba de fallos ---
+# Si no se puede GARANTIZAR una sola corrida, NO se ejecuta Lab (mejor no correr que correr doble).
+if ! command -v flock >/dev/null 2>&1; then
+    log "ERROR: flock no está instalado; no se puede evitar una corrida doble. Se aborta sin ejecutar Lab."
+    exit 1
+fi
+# Probar en un subshell si el archivo de bloqueo se puede abrir (en dash, un exec que falla mata el shell;
+# el subshell lo contiene y nos deja detectar el error sin abortar en seco).
+if ! ( exec 9>>"$LOCK" ) 2>/dev/null; then
+    log "ERROR: no se pudo abrir el archivo de bloqueo $LOCK. Se aborta sin ejecutar Lab."
+    exit 1
+fi
+exec 9>>"$LOCK"
+if ! flock -n 9; then
+    log "otra corrida sigue viva; se omite esta ejecución (flock)."
+    exit 0
 fi
 
 cargar_credenciales() {

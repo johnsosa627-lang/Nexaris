@@ -6,17 +6,31 @@ Usa un 'docker' y un 'curl' falsos en el PATH; no toca nada real.
 """
 import fcntl
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]      # .../fabrica
 SCRIPT = RAIZ / "lab_cron.sh"
 
+# Utilidades reales que el script usa; se enlazan en el bindir para poder armar un PATH
+# controlado (por ejemplo, uno SIN flock) sin perder el resto de los comandos.
+_UTILS = ["date", "stat", "head", "tail", "sed", "grep", "cat"]
+
 
 def _entorno(tmp_path, fake_cid="", exec_rc="0", con_credenciales=True,
-             env_mode=0o600, env_owner_ok=True, http_code="200", tg_body='{"ok":true}'):
+             env_mode=0o600, env_owner_ok=True, http_code="200", tg_body='{"ok":true}',
+             flock_disponible=True, lock=None):
     bindir = tmp_path / "bin"
     bindir.mkdir()
+    for u in _UTILS:
+        real = shutil.which(u)
+        if real and not (bindir / u).exists():
+            os.symlink(real, bindir / u)
+    if flock_disponible:
+        real = shutil.which("flock")
+        if real:
+            os.symlink(real, bindir / "flock")
     curl_log = tmp_path / "curl.log"
     (bindir / "docker").write_text(
         '#!/bin/sh\n'
@@ -43,7 +57,7 @@ def _entorno(tmp_path, fake_cid="", exec_rc="0", con_credenciales=True,
     owner_uid = str(uid) if env_owner_ok else str(uid + 12345)
     env = dict(os.environ)
     env.update({
-        "PATH": f"{bindir}:/usr/bin:/bin",
+        "PATH": str(bindir),      # PATH controlado: solo lo que enlazamos (así "sin flock" es real)
         "FAKE_CID": fake_cid,
         "FAKE_EXEC_RC": exec_rc,
         "FAKE_HTTP_CODE": http_code,
@@ -51,14 +65,15 @@ def _entorno(tmp_path, fake_cid="", exec_rc="0", con_credenciales=True,
         "CURL_LOG": str(curl_log),
         "NEXARIS_LAB_ENV": str(env_file),
         "NEXARIS_LAB_LOG": str(tmp_path / "lab.log"),
-        "NEXARIS_LAB_LOCK": str(tmp_path / "lab.lock"),
+        "NEXARIS_LAB_LOCK": str(lock if lock is not None else tmp_path / "lab.lock"),
         "NEXARIS_LAB_OWNER_UID": owner_uid,
     })
     return env, curl_log
 
 
 def _correr(env):
-    return subprocess.run(["sh", str(SCRIPT)], env=env, capture_output=True, text=True)
+    # /bin/sh absoluto: no depende del PATH controlado del test.
+    return subprocess.run(["/bin/sh", str(SCRIPT)], env=env, capture_output=True, text=True)
 
 
 def _log(env):
@@ -153,7 +168,7 @@ def test_sin_credenciales_no_expone_ni_crashea(tmp_path):
     assert "falta" in _log(env)
 
 
-# ---- Punto 4: flock dentro del lanzador ----------------------------------------------
+# ---- Bloqueo a prueba de fallos ------------------------------------------------------
 
 def test_flock_evita_ejecuciones_simultaneas(tmp_path):
     env, curl_log = _entorno(tmp_path, fake_cid="abc123", exec_rc="0")
@@ -164,3 +179,21 @@ def test_flock_evita_ejecuciones_simultaneas(tmp_path):
     assert r.returncode == 0                        # se omite limpio
     assert not curl_log.exists()                    # ni siquiera llega a Docker
     assert "se omite" in _log(env)
+
+
+def test_flock_ausente_aborta_sin_correr(tmp_path):
+    env, curl_log = _entorno(tmp_path, fake_cid="abc123", exec_rc="0", flock_disponible=False)
+    r = _correr(env)
+    assert r.returncode == 1                        # no corre Lab sin poder bloquear
+    assert not curl_log.exists()
+    assert "flock no está instalado" in _log(env)
+
+
+def test_lock_no_se_puede_abrir_aborta(tmp_path):
+    # Carpeta inexistente -> no se puede crear/abrir el archivo de bloqueo.
+    lock = tmp_path / "no_existe" / "lab.lock"
+    env, curl_log = _entorno(tmp_path, fake_cid="abc123", exec_rc="0", lock=lock)
+    r = _correr(env)
+    assert r.returncode == 1
+    assert not curl_log.exists()
+    assert "no se pudo abrir el archivo de bloqueo" in _log(env)
