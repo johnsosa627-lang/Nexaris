@@ -80,6 +80,16 @@ Solo los bots de `real_parcial.bots` (config.yaml) operan con plata real en la c
 - Diagnóstico desde la Consola web: `docker logs --tail 30 $(docker ps -q -f name=orangutanjh_fabrica) 2>&1` y `docker service ps orangutanjh_fabrica`.
 - Consejos: no usar el traductor de Chrome en Easypanel (rompe la página). En Easypanel los nombres van en minúsculas.
 
+## Nexaris Lab ACTIVO (12/12/2026) 🧪
+
+- **Qué es:** un investigador aparte del bot, **solo lectura**, que estudia si hay forma de aumentar el beneficio neto del equipo y avisa por Telegram. **Nunca opera ni toca producción** (no importa el ejecutor, borra las claves de API de su entorno, `PUEDE_OPERAR=False`, carpeta aislada). Recomendar no es implementar: cualquier cambio sigue siendo decisión de John (rama → PR → `actualizar.sh`).
+- **Código:** `fabrica/fabrica/lab.py` (corre los estudios `fabrica.estudio_rentables` y `fabrica.estudio_mejoras_rentabilidad`) y el lanzador del host `fabrica/lab_cron.sh`. Mergeado en PR #113, #114 y #115.
+- **Automatizado:** cron del VPS, **cada lunes 09:40 de Uruguay** (`CRON_TZ=America/Montevideo`, `40 9 * * 1`), con `flock` en `/run` para que nunca haya dos corridas a la vez y `nice -n 19` para no molestar al bot. El lanzador vive en `/usr/local/bin/nexaris_lab_cron.sh`.
+- **Avisos de falla (probados):** estudio que falla → en el informe; Lab se cae por dentro → aviso por Telegram (código 3); contenedor caído / Docker no responde → lo avisa `lab_cron.sh` desde el host, confirmando que Telegram aceptó el mensaje (HTTP 200 + `"ok":true`).
+- **Credenciales del cron:** archivo `/etc/nexaris_lab.env` (propietario root, permisos 600, FUERA del repo) con `TELEGRAM_TOKEN` (limpio) y `TELEGRAM_CHAT_ID`. Si algún día cambia el chat o el token en `config.yaml`/Easypanel, actualizar también ese archivo.
+- **Reinstalar el lanzador tras un cambio:** `curl -fsSL https://raw.githubusercontent.com/johnsosa627-lang/Nexaris/main/fabrica/lab_cron.sh -o /usr/local/bin/nexaris_lab_cron.sh && chmod +x /usr/local/bin/nexaris_lab_cron.sh`.
+- **Primera corrida (prueba manual 12/12):** 2/2 estudios con datos reales, informe por Telegram OK. Ninguna mejora supera al equipo actual (se conservan los 8 titulares y el riesgo 0,30%).
+
 ## Revisión semanal 29/11/2026 (domingo)
 
 - **Bug real arreglado (PR #98):** Bybit devolvía error 110043 "leverage not modified" cuando el apalancamiento ya estaba puesto → `set_leverage` tiraba y se perdía la señal en CADA operación de ese símbolo (lo vimos en vivo con XRP). Ahora se ignora ese error benigno. Desplegado el 28/11. También tests nuevos (PR #96 reset de `desde` al sembrar, PR #97 cobertura del modo fondeo). Suite: 208 tests.
