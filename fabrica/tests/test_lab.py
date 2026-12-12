@@ -1,6 +1,8 @@
 """Pruebas de Nexaris Lab: controles de seguridad y utilidades (sin correr estudios pesados)."""
 import json
 import os
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -100,3 +102,20 @@ def test_avisar_fallo_nunca_levanta(monkeypatch):
     monkeypatch.setenv("TELEGRAM_TOKEN", "123:abc")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "999")
     lab._avisar_fallo(RuntimeError("x"))  # no debe levantar
+
+
+def test_main_se_ejecuta_una_sola_vez():
+    """El bloque __main__ debe invocar main() EXACTAMENTE una vez (guarda contra doble ejecución)."""
+    fuente = Path(lab.__file__).read_text(encoding="utf-8")
+    marca = 'if __name__ == "__main__":'
+    assert marca in fuente
+    bloque = fuente[fuente.index(marca):]       # el guard __main__ y su cuerpo, hasta el final del archivo
+    llamadas = []
+    ns = {
+        "__name__": "__main__",
+        "main": lambda: llamadas.append(1),
+        "_avisar_fallo": lambda e: None,
+        "sys": sys,
+    }
+    exec(compile(bloque, lab.__file__, "exec"), ns)
+    assert llamadas == [1]       # ni cero ni dos: exactamente una ejecución
