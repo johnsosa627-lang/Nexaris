@@ -200,6 +200,25 @@ De un estudio **solo lectura** (`fabrica/estudio_rentables.py`, 12/12/2026) surg
 3. **No se ejecutan** en la cuenta real.
 4. Se **reservan** para una futura etapa de diversificación y escalabilidad.
 
+### Estudio de mejoras de rentabilidad — ninguna supera al equipo actual (12/12/2026)
+
+Investigación **solo lectura** (`fabrica/estudio_mejoras_rentabilidad.py`) sobre los 8 titulares reales, con costos reales (comisión+slippage+funding), separando entrenamiento (70%) de fuera de muestra (30%) y midiendo en las dos mitades del fuera de muestra para distinguir mejora real de azar/sobreajuste.
+
+- **Equipo actual de referencia (fuera de muestra):** neto **+82,5%**, Profit Factor **1,32**, drawdown **−4,7%**, aprobación estimada del fondeo **96%**, rupturas **0%**.
+- **No se encontró ninguna mejora robusta** que supere al equipo actual. Todas quedaron marcadas AZAR/SOBREAJUSTE.
+
+Resultados de cada mejora probada (cambio de neto vs. el equipo actual, fuera de muestra):
+
+- **Breakeven 1R:** −2,3 (resultado inconsistente entre las dos mitades).
+- **Cierre parcial 1R:** −19,2.
+- **Tope de duración 96 velas:** −19,6.
+- **Trailing 3·ATR:** −23,6.
+- **Pausar titulares por mala racha reciente** (K=5/10/15): empeoran el resultado (hasta −41,5); dan "latigazo".
+- **Día de semana, horario y clima:** todos los días, bloques horarios y climas (alcista/bajista/lateral) estudiados resultaron **positivos** → no hay tramo ni clima que convenga evitar.
+- **Salidas actuales:** la ganancia viene del take-profit (dejar correr las ganadoras hasta su objetivo); por eso breakeven/parcial/trailing, que las cortan antes, bajan el neto.
+
+**Conclusión:** conservar los **8 titulares y sus parámetros actuales**. No incorporar estas modificaciones ni repetir estos estudios **sin nueva evidencia o datos**. El camino para acelerar beneficios no es retocar salidas/horarios/pausas, sino aprobar el fondeo con lo que hay y sumar más estrategias buenas (inventario), que la fábrica genera sola.
+
 ## Cómo trabajamos (para la IA que me ayude)
 
 - Yo (John) mando fotos de Telegram (/estado, /bots, /informe, /fabrica, /salud, /diagnostico y el resumen de las 22 h). La IA las lee, explica en simple, **detecta cualquier cosa rara** y, si es un error del sistema, lo arregla en el código, corre los tests, sube el cambio (rama de trabajo → pull request → merge a `main`) y me da el comando de actualización.
