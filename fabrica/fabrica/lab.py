@@ -1,0 +1,190 @@
+"""NEXARIS LAB — investigador independiente (SOLO LECTURA, NO OPERA, NO TOCA PRODUCCIÓN).
+
+Es un sistema aparte de la fábrica que opera en vivo. Su único trabajo es INVESTIGAR si hay formas de aumentar
+el beneficio neto del equipo, y avisar por Telegram. Nunca manda órdenes ni cambia nada en producción.
+
+CONTROLES DE SEGURIDAD (por diseño, no por confianza):
+  1. Antes de correr nada, BORRA de su entorno las claves de API (BINANCE_API_KEY/SECRET) y apaga el modo
+     fondeo (FONDEO_ACTIVO=false). Así, aunque un estudio intentara crear un ejecutor, no podría operar.
+  2. No importa ni construye el ejecutor de órdenes. PUEDE_OPERAR = False, fijo.
+  3. Lee los datos y el estado de la liga en SOLO LECTURA. Solo escribe en SU PROPIA carpeta (FABRICA_LAB),
+     que se verifica distinta de la carpeta en vivo y de la de resultados de producción.
+  4. Telegram solo para ENVIAR el informe (sin comandos, sin escuchar): no puede disparar nada en vivo.
+  5. Recomendar NO es implementar: un cambio sigue siendo manual de John (rama → pull request → actualizar.sh).
+
+REGLA PRINCIPAL: una estrategia solo se "recomienda" si demuestra mejora real del equipo completo, fuera de
+muestra, estable en distintos períodos y con riesgo igual o menor. Más beneficio neto, no más operaciones.
+Los estudios que corre ya aplican esa vara (etiqueta COMPROBADO+SUMA / COMPROBADO).
+
+Correr a mano:   python -m fabrica.lab
+Automatizar:     cron del host llamando a este módulo (ver INSTALACION al final).
+"""
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .config import RAIZ, cargar_config
+from .telegram import Telegram, limpiar_token
+
+PUEDE_OPERAR = False  # fijo: el laboratorio NUNCA opera.
+
+# Estudios (solo lectura) que corre cada semana. Se pueden cambiar con FABRICA_LAB_ESTUDIOS (coma).
+ESTUDIOS_POR_DEFECTO = ["estudio_rentables.py", "estudio_mejoras_rentabilidad.py"]
+
+TIEMPO_MAX_ESTUDIO = 1800  # segundos por estudio
+CLAVES_PELIGROSAS = ("BINANCE_API_KEY", "BINANCE_API_SECRET", "BYBIT_API_KEY", "BYBIT_API_SECRET")
+
+
+def carpeta_lab() -> str:
+    ruta = os.getenv("FABRICA_LAB") or str(RAIZ / "lab")
+    os.makedirs(ruta, exist_ok=True)
+    return ruta
+
+
+def _verificar_modo_seguro(cfg: dict, lab: str):
+    """Se asegura de que el laboratorio no pueda pisar producción. Levanta error si algo está mal configurado."""
+    if PUEDE_OPERAR:
+        raise RuntimeError("Nexaris Lab nunca puede operar: PUEDE_OPERAR debe ser False.")
+    vivo = os.getenv("FABRICA_VIVO") or (cfg.get("datos") or {}).get("vivo") or str(RAIZ / "vivo")
+    resultados = (cfg.get("salida") or {}).get("carpeta") or ""
+    labr = os.path.realpath(lab)
+    if labr == os.path.realpath(vivo):
+        raise RuntimeError("La carpeta del laboratorio no puede ser la carpeta en vivo.")
+    if resultados and labr == os.path.realpath(resultados):
+        raise RuntimeError("La carpeta del laboratorio no puede ser la de resultados de producción.")
+    return vivo
+
+
+def _entorno_seguro() -> dict:
+    """Entorno para los estudios: SIN claves de API y con el modo fondeo apagado. Solo lectura garantizada."""
+    env = dict(os.environ)
+    for k in CLAVES_PELIGROSAS:
+        env.pop(k, None)
+    env["FONDEO_ACTIVO"] = "false"
+    env["PYTHONPATH"] = str(RAIZ)
+    env.pop("EXCHANGE", None)
+    return env
+
+
+def correr_estudio(nombre: str, env: dict) -> dict:
+    """Corre un estudio como proceso aparte (aislado) y captura su salida. Nunca levanta: devuelve el error."""
+    ruta = RAIZ / nombre
+    if not ruta.exists():
+        return {"estudio": nombre, "ok": False, "salida": f"(no existe {nombre})"}
+    try:
+        r = subprocess.run([sys.executable, str(ruta)], cwd=str(RAIZ), env=env,
+                           capture_output=True, text=True, timeout=TIEMPO_MAX_ESTUDIO)
+        salida = (r.stdout or "") + (("\n[errores]\n" + r.stderr) if r.returncode != 0 and r.stderr else "")
+        return {"estudio": nombre, "ok": r.returncode == 0, "salida": salida.strip()}
+    except subprocess.TimeoutExpired:
+        return {"estudio": nombre, "ok": False, "salida": f"(se pasó de {TIEMPO_MAX_ESTUDIO}s y se cortó)"}
+    except Exception as e:  # noqa: BLE001
+        return {"estudio": nombre, "ok": False, "salida": f"(error: {e})"}
+
+
+def extraer_recomendaciones(salida: str) -> list:
+    """Según la REGLA PRINCIPAL, solo cuentan las líneas marcadas COMPROBADO+SUMA o el ✅ del veredicto."""
+    recos = []
+    for linea in salida.splitlines():
+        s = linea.strip()
+        if "COMPROBADO+SUMA" in s or s.startswith("✅"):
+            recos.append(s)
+    return recos
+
+
+def _baseline(salida: str) -> str:
+    """Busca la línea de referencia del equipo actual, si el estudio la imprimió."""
+    lineas = salida.splitlines()
+    for i, l in enumerate(lineas):
+        if "EQUIPO ACTUAL" in l and i + 1 < len(lineas):
+            return lineas[i + 1].strip()
+    return ""
+
+
+def registrar(lab: str, fecha: str, resultados: list) -> str:
+    """Guarda el registro histórico (append-only) y el informe completo del día. Devuelve la ruta del informe."""
+    log = os.path.join(lab, "experimentos.jsonl")
+    with open(log, "a", encoding="utf-8") as f:
+        for r in resultados:
+            f.write(json.dumps({
+                "fecha": fecha, "estudio": r["estudio"], "ok": r["ok"],
+                "recomendaciones": extraer_recomendaciones(r["salida"]),
+                "baseline": _baseline(r["salida"]),
+            }, ensure_ascii=False) + "\n")
+    informe = os.path.join(lab, f"informe_{fecha}.txt")
+    with open(informe, "w", encoding="utf-8") as f:
+        for r in resultados:
+            f.write(f"===== {r['estudio']} ({'ok' if r['ok'] else 'con problemas'}) =====\n{r['salida']}\n\n")
+    return informe
+
+
+def informe_telegram(fecha: str, resultados: list) -> str:
+    recos = [x for r in resultados for x in extraer_recomendaciones(r["salida"])]
+    base = next((_baseline(r["salida"]) for r in resultados if _baseline(r["salida"])), "")
+    L = [f"🧪 NEXARIS LAB — informe semanal {fecha}",
+         f"Estudios corridos: {sum(1 for r in resultados if r['ok'])}/{len(resultados)} (solo lectura)."]
+    if base:
+        L.append(f"Equipo actual (fuera de muestra): {base}")
+    if recos:
+        L.append(f"\n✅ Candidatas que SUPERAN y suman al equipo ({len(recos)}):")
+        L.extend(f"  • {r}" for r in recos[:10])
+        L.append("\nSon candidatas comprobadas en backtest. Antes de tocar nada: revisión y decisión de John.")
+    else:
+        L.append("\nNinguna mejora robusta esta semana: el equipo actual sigue siendo lo mejor. No se recomienda cambiar nada.")
+    problemas = [r["estudio"] for r in resultados if not r["ok"]]
+    if problemas:
+        L.append(f"\n⚠️ Estudios con problemas: {', '.join(problemas)}")
+    L.append("\nNexaris Lab no operó ni tocó producción. El detalle quedó guardado en el laboratorio.")
+    return "\n".join(L)
+
+
+def main():
+    cfg = cargar_config()
+    lab = carpeta_lab()
+    _verificar_modo_seguro(cfg, lab)
+    env = _entorno_seguro()
+    fecha = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    estudios = [s.strip() for s in (os.getenv("FABRICA_LAB_ESTUDIOS") or ",".join(ESTUDIOS_POR_DEFECTO)).split(",") if s.strip()]
+
+    print(f"🧪 NEXARIS LAB arrancó {fecha} — SOLO LECTURA, NO OPERA. Carpeta: {lab}")
+    print(f"Claves de API borradas del entorno: {', '.join(CLAVES_PELIGROSAS)} → el laboratorio no puede operar.")
+    print(f"Estudios a correr: {', '.join(estudios)}\n")
+
+    resultados = []
+    for nombre in estudios:
+        print(f"→ corriendo {nombre} ...", flush=True)
+        r = correr_estudio(nombre, env)
+        resultados.append(r)
+        print(f"  {'ok' if r['ok'] else 'con problemas'} · {len(extraer_recomendaciones(r['salida']))} recomendación(es)", flush=True)
+
+    informe = registrar(lab, fecha, resultados)
+    texto = informe_telegram(fecha, resultados)
+    print("\n" + texto)
+    print(f"\nInforme completo: {informe}")
+
+    token = limpiar_token(os.getenv("TELEGRAM_TOKEN", ""))
+    chat = os.getenv("TELEGRAM_CHAT_ID") or str((cfg.get("servicio") or {}).get("telegram_chat_id") or "")
+    tg = Telegram(token, chat)  # solo para ENVIAR: no registra comandos ni escucha
+    if tg.activo:
+        tg.enviar(texto)
+        print("Informe enviado por Telegram.")
+    else:
+        print("Telegram no configurado (faltan TELEGRAM_TOKEN/CHAT_ID): informe solo en el log.")
+
+
+# ============================================================================
+# INSTALACIÓN DE LA AUTOMATIZACIÓN (se hace UNA vez en el VPS, no la hace el código):
+#   Agregar al cron del host una línea que corra el laboratorio cada lunes a la mañana (Uruguay), con prioridad
+#   baja para no molestar al bot en vivo:
+#
+#   40 12 * * 1  docker exec $(docker ps -q -f name=orangutanjh_fabrica | head -1) nice -n 19 python -m fabrica.lab
+#
+#   (12:40 UTC = 09:40 de Uruguay. Ajustar si se quiere otra hora.)
+# ============================================================================
+
+
+if __name__ == "__main__":
+    main()
