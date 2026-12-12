@@ -140,6 +140,24 @@ def informe_telegram(fecha: str, resultados: list) -> str:
     return "\n".join(L)
 
 
+def _avisar_fallo(e: BaseException):
+    """Mejor esfuerzo: si Lab se cae ENTERO (no un estudio, sino el propio main), intenta avisar por Telegram
+    antes de salir con error. Si ni siquiera puede avisar, lo deja en el log (el cron lo captura)."""
+    try:
+        try:
+            cfg = cargar_config()
+        except Exception:  # noqa: BLE001
+            cfg = {}
+        token = limpiar_token(os.getenv("TELEGRAM_TOKEN", ""))
+        chat = os.getenv("TELEGRAM_CHAT_ID") or str((cfg.get("servicio") or {}).get("telegram_chat_id") or "")
+        tg = Telegram(token, chat)  # solo ENVIAR
+        if tg.activo:
+            tg.enviar(f"⚠️ NEXARIS LAB falló al ejecutarse: {type(e).__name__}: {e}\n"
+                      "No operó ni tocó producción. Revisá el log del laboratorio en el VPS.")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def main():
     cfg = cargar_config()
     lab = carpeta_lab()
@@ -176,14 +194,21 @@ def main():
 
 # ============================================================================
 # INSTALACIÓN DE LA AUTOMATIZACIÓN (se hace UNA vez en el VPS, no la hace el código):
-#   Agregar al cron del host una línea que corra el laboratorio cada lunes a la mañana (Uruguay), con prioridad
-#   baja para no molestar al bot en vivo:
+#   Agregar al cron del host, cada lunes 09:40 de Uruguay, con prioridad baja para no molestar al bot en vivo,
+#   y con flock para que NUNCA haya dos corridas a la vez:
 #
-#   40 12 * * 1  docker exec $(docker ps -q -f name=orangutanjh_fabrica | head -1) nice -n 19 python -m fabrica.lab
+#   CRON_TZ=America/Montevideo
+#   40 9 * * 1  /usr/bin/flock -n /tmp/nexaris_lab.lock docker exec $(docker ps -q -f name=orangutanjh_fabrica | head -1) nice -n 19 python -m fabrica.lab >> /var/log/nexaris_lab.log 2>&1
 #
-#   (12:40 UTC = 09:40 de Uruguay. Ajustar si se quiere otra hora.)
+#   - CRON_TZ fija la hora a Montevideo (09:40). En UTC sería «40 12 * * 1».
+#   - flock -n: si una corrida anterior sigue viva, la nueva NO arranca (sin solapamiento).
+#   - Si un estudio falla, Lab avisa por Telegram en el informe; si Lab se cae entero, _avisar_fallo avisa igual.
 # ============================================================================
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:  # noqa: BLE001
+        _avisar_fallo(e)  # avisa por Telegram ante una caída total
+        raise  # re-lanza para salir con código != 0 (el cron también lo ve como fallo)
