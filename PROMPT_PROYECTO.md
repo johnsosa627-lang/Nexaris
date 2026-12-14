@@ -90,6 +90,11 @@ Solo los bots de `real_parcial.bots` (config.yaml) operan con plata real en la c
 - **Reinstalar el lanzador tras un cambio:** `curl -fsSL https://raw.githubusercontent.com/johnsosa627-lang/Nexaris/main/fabrica/lab_cron.sh -o /usr/local/bin/nexaris_lab_cron.sh && chmod +x /usr/local/bin/nexaris_lab_cron.sh`.
 - **Primera corrida (prueba manual 12/12):** 2/2 estudios con datos reales, informe por Telegram OK. Ninguna mejora supera al equipo actual (se conservan los 8 titulares y el riesgo 0,30%).
 
+## Revisión semanal 14/12/2026 (domingo)
+
+- **Sistema sano, semana en verde:** neto titulares 7 días +9.84 USDT (ya con comisiones; sin funding), cuenta 5049.98, drawdown 0.0%. El resultado lo cargó ADA 15m (+13.46); el resto de titulares empató o perdió poco. 8 titulares, 43 suplentes, operaciones abiertas todas con stop. Lab (corrió solo el lunes) confirma que el equipo actual es lo mejor: ninguna mejora robusta, no se cambia nada. Noticias de la semana: nada que obligue a actuar. Graduación: faltan 1 de 5 (el que más operó lleva 19 de 30 ops).
+- **A VIGILAR — deslizamiento alto en Demo Binance:** el deslizamiento promedio en la Demo de Binance viene **peor que en las pruebas** dos semanas seguidas (6/12 +0.053%, 14/12 +0.057%, vs 0.020% supuesto). **Solo afecta al simulado, NO a la plata real** (real va en −0.022% ✅, igual o mejor que las pruebas). Significa que las ganancias estimadas en demo son algo optimistas. Por ahora NO se toca nada. Si se vuelve crónico, revisar que el examen estime las ganancias de forma más realista (subir el deslizamiento supuesto para que el filtro sea MÁS exigente, nunca menos).
+
 ## Revisión semanal 29/11/2026 (domingo)
 
 - **Bug real arreglado (PR #98):** Bybit devolvía error 110043 "leverage not modified" cuando el apalancamiento ya estaba puesto → `set_leverage` tiraba y se perdía la señal en CADA operación de ese símbolo (lo vimos en vivo con XRP). Ahora se ignora ese error benigno. Desplegado el 28/11. También tests nuevos (PR #96 reset de `desde` al sembrar, PR #97 cobertura del modo fondeo). Suite: 208 tests.
