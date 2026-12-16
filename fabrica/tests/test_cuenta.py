@@ -54,3 +54,29 @@ def test_correlacion():
     assert C.correlacion(a, {d: -v for d, v in a.items()}) == pytest.approx(-1)
     assert abs(C.correlacion(a, dict(zip(dias, rng.normal(0, 1, 30))))) < 0.5
     assert C.correlacion(a, {}) == 0
+
+
+def test_racha_con_umbral_cero_es_igual_que_siempre():
+    """umbral 0 (por defecto): cualquier pérdida suma, aunque sea de centavos; >= 0 reinicia."""
+    racha = 0
+    for r, esperado in [(-1.0, 1), (-0.007, 2), (0.0, 0), (-0.01, 1), (0.5, 0)]:
+        racha = C.actualizar_racha(racha, r)
+        assert racha == esperado
+
+
+def test_racha_con_umbral_25pct_ignora_los_casi_empates():
+    u = 0.25
+    assert C.actualizar_racha(0, -0.007, u) == 0          # el caso del 16/12 (-0.11 USDT): no suma
+    assert C.actualizar_racha(1, -0.007, u) == 1          # "ignora": tampoco borra la pérdida anterior
+    assert C.actualizar_racha(1, -0.25, u) == 2           # justo el 25% del riesgo: sí cuenta
+    assert C.actualizar_racha(1, -0.24, u) == 1
+    assert C.actualizar_racha(1, 0.01, u) == 0            # ganar algo siempre reinicia
+    assert C.actualizar_racha(1, -0.1, u, "reinicia") == 0  # la política permisiva la borra
+    # pérdida, casi empate, pérdida: con "ignora" frena igual (2 pérdidas de verdad)
+    racha = 0
+    for r in (-1.0, -0.05, -1.0):
+        racha = C.actualizar_racha(racha, r, u)
+    assert racha == 2
+    with pytest.raises(ValueError):
+        C.actualizar_racha(0, -0.1, u, "otra")
+    assert C.es_casi_empate(-0.1, u) and not C.es_casi_empate(-0.3, u) and not C.es_casi_empate(-0.1, 0)

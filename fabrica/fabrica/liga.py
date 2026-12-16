@@ -856,10 +856,17 @@ class Liga:
             c["equity"] += pnl
             c["pico"] = max(c["pico"], c["equity"])
             c["pnl_hoy"] += pnl
-            c["racha_hoy"] = c.get("racha_hoy", 0) + 1 if pnl < 0 else 0  # pérdidas seguidas en el día
+            # pérdidas seguidas en el día. Con `freno_umbral_empate_R` en 0 (por defecto) es lo de siempre:
+            # cualquier pérdida cuenta. Ver cuenta.actualizar_racha.
+            umbral = float(self.R.get("freno_umbral_empate_R", 0) or 0)
+            r_freno = -abs(r) if pnl < 0 else abs(r)  # el signo lo manda el resultado en USDT (como siempre)
+            c["racha_hoy"] = C.actualizar_racha(c.get("racha_hoy", 0), r_freno, umbral,
+                                                self.R.get("freno_empate_politica", "ignora"))
+            nota = (" Casi empate: no cuenta como pérdida para el freno diario."
+                    if pnl < 0 and C.es_casi_empate(r_freno, umbral) else "")
             self.evento(f"{'💵 PLATA REAL · ' if real else ''}{'✅' if pnl > 0 else '❌'} {bot['id']} cerró "
                         f"{_moneda(bot['simbolo'])}: {pnl:+.2f} USDT ({r:+.1f} veces lo arriesgado), por {motivo}. "
-                        f"{'Cuenta real' if real else 'Cuenta'}: {c['equity']:.2f} USDT.")
+                        f"{'Cuenta real' if real else 'Cuenta'}: {c['equity']:.2f} USDT.{nota}")
 
     def _csv(self, bot, t):
         nuevo = not os.path.exists(self.ruta_csv)

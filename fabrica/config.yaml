@@ -36,6 +36,13 @@ riesgo:
   # Freno diario
   perdida_max_dia_pct: 3.0
   perdidas_seguidas_max_dia: 2
+  # PROPUESTA APAGADA (estudio 16/12/2026, decide John): una pérdida cuenta para las "pérdidas seguidas" solo si
+  # pierde al menos este múltiplo de lo arriesgado (0.25 = 25% del riesgo inicial). 0 = como siempre: cualquier
+  # pérdida cuenta, aunque sea de centavos. No cambia el límite de 2 ni el -3% diario.
+  freno_umbral_empate_R: 0
+  # Qué hace un "casi empate" con la racha si el umbral está prendido: ignora (no suma ni la borra; la opción
+  # segura) o reinicia (la borra como una ganada).
+  freno_empate_politica: ignora
   # Freno total: se apaga si la cuenta cae este % desde su máximo
   caida_max_desde_pico_pct: 15.0
 

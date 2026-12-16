@@ -194,6 +194,35 @@ def test_freno_diario_por_dos_perdidas_seguidas(tmp_path):
     assert liga.puede_operar() is None
 
 
+def test_freno_diario_por_defecto_cuenta_tambien_los_casi_empates(tmp_path):
+    """Sin tocar el config (umbral 0) el freno es el de siempre: -1R y -0.007R frenan (como el 16/12)."""
+    liga, mensajes, t = liga_papel(tmp_path)
+    liga.sincronizar_banco([registro(1)])
+    liga.completar_titulares()
+    liga.tick()
+    bot = liga.e["bots"]["bot1"]
+    _abrir_y_cerrar(liga, bot, -1)
+    _abrir_y_cerrar(liga, bot, -0.007)
+    assert "freno diario" in liga.puede_operar()
+    assert not any("Casi empate" in m for m in mensajes)
+
+
+def test_freno_diario_con_umbral_prendido_no_frena_por_un_empate_pero_si_por_dos_perdidas(tmp_path):
+    cfg = cfg_prueba()
+    cfg["riesgo"]["freno_umbral_empate_R"] = 0.25
+    liga, mensajes, t = liga_papel(tmp_path, cfg)
+    liga.sincronizar_banco([registro(1)])
+    liga.completar_titulares()
+    liga.tick()
+    bot = liga.e["bots"]["bot1"]
+    _abrir_y_cerrar(liga, bot, -1)
+    _abrir_y_cerrar(liga, bot, -0.007)
+    assert liga.puede_operar() is None and liga.e["cuenta"]["racha_hoy"] == 1
+    assert any("Casi empate" in m for m in mensajes)
+    _abrir_y_cerrar(liga, bot, -1)  # la segunda pérdida de verdad frena: el límite de 2 no cambió
+    assert "freno diario" in liga.puede_operar()
+
+
 def test_freno_total_cierra_todo_y_apaga(tmp_path):
     liga, mensajes, _ = liga_papel(tmp_path)
     liga.sincronizar_banco([registro(1), registro(2, "BBB/USDT:USDT")])
