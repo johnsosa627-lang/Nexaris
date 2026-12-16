@@ -25,8 +25,9 @@ Fuentes de operaciones (se puede usar una o varias):
   --backtest   re-corre el backtest de los titulares actuales (necesita los datos del servidor). Es la fuente
                sin ese hueco; no modela el tope de 3% de riesgo abierto simultáneo.
 
-Uso en el servidor (solo lee; no reinicia nada):
-  docker exec $(docker ps -q -f name=orangutanjh_fabrica | head -1) python -m fabrica.estudio_freno_empates --vivo --backtest
+Uso en el servidor (solo lee; no reinicia nada; funciona aunque el PR no esté mergeado):
+  curl -fsSL https://raw.githubusercontent.com/johnsosa627-lang/Nexaris/estudio-freno-empates-y-noticias-agrupadas/fabrica/fabrica/estudio_freno_empates.py | docker exec -i $(docker ps -q -f name=orangutanjh_fabrica | head -1) sh -c 'cat > /tmp/efe.py; PYTHONPATH="$PWD" python /tmp/efe.py --vivo --backtest > /tmp/efe.out 2>&1 < /dev/null & echo lanzado'
+  (esperar ~5 min)  docker exec $(docker ps -q -f name=orangutanjh_fabrica | head -1) cat /tmp/efe.out
 Uso local:
   python -m fabrica.estudio_freno_empates --sintetico
 """
@@ -38,7 +39,17 @@ from typing import Dict, List, Optional, Sequence
 
 import numpy as np
 
-from . import cuenta as C
+try:  # en el servidor actual (sin este PR) la función todavía no existe: se usa la copia de abajo
+    from fabrica.cuenta import actualizar_racha
+except ImportError:  # pragma: no cover - solo para correr el estudio antes de mergear
+    def actualizar_racha(racha, r, umbral_R=0.0, politica="ignora"):
+        if umbral_R <= 0:
+            return racha + 1 if r < 0 else 0
+        if r <= -umbral_R:
+            return racha + 1
+        if r > 0:
+            return 0
+        return racha if politica == "ignora" else 0
 
 PERDIDA_FUERTE_R = 0.5   # para medir "acumular pérdidas": una pérdida de medio riesgo o más
 UMBRALES = [0.10, 0.25, 0.50]
@@ -64,7 +75,7 @@ def simular_dia(rs: Sequence[float], umbral_R: float, politica: str, max_seguida
         if motivo:
             break
         tomadas.append(float(r))
-        racha = C.actualizar_racha(racha, float(r), umbral_R, politica)
+        racha = actualizar_racha(racha, float(r), umbral_R, politica)
         if racha >= max_seguidas:
             motivo = "seguidas"
         elif limite_dia_R is not None and -sum(tomadas) >= limite_dia_R:
@@ -175,7 +186,7 @@ def dias_de_csv(ruta: str) -> Dict[str, List[List[float]]]:
 def dias_de_backtest(cfg, estado_path: Optional[str] = None) -> List[List[float]]:
     """Re-corre el backtest de los titulares actuales y arma los días del equipo (por fecha de cierre)."""
     import pandas as pd
-    from .probar_mejoras import _trades_de_titular
+    from fabrica.probar_mejoras import _trades_de_titular
     vivo = os.getenv("FABRICA_VIVO") or cfg["datos"].get("vivo") or ""
     estado_path = estado_path or (os.path.join(vivo, "estado_liga.json") if vivo else "")
     if not estado_path or not os.path.exists(estado_path):
@@ -224,7 +235,7 @@ def main(argv=None):
     ap.add_argument("--csv", default="")
     ap.add_argument("--json", default="", help="guardar los resultados en este archivo")
     a = ap.parse_args(argv)
-    from .config import cargar_config
+    from fabrica.config import cargar_config
     cfg = cargar_config()
     seguidas = int(cfg["riesgo"]["perdidas_seguidas_max_dia"])
     lim = limite_dia_en_R(cfg)
