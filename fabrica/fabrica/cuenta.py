@@ -44,6 +44,34 @@ def freno_diario(pnl_hoy: float, perdidas_seguidas: int, capital_inicio_dia: flo
     return None
 
 
+# Qué hacer con una operación "casi empate" (perdió menos que el umbral) en la racha del freno diario.
+POLITICAS_EMPATE = ("ignora", "reinicia")
+
+
+def actualizar_racha(racha: int, r: float, umbral_R: float = 0.0, politica: str = "ignora") -> int:
+    """Pérdidas seguidas del día después de cerrar una operación de `r` veces lo arriesgado.
+
+    umbral_R = 0 (lo de HOY): cualquier pérdida (r < 0) suma 1 y cualquier resultado >= 0 reinicia a 0.
+    umbral_R > 0 (propuesta, apagada): solo suma una pérdida SIGNIFICATIVA (r <= -umbral_R). Un "casi empate"
+      (-umbral_R < r <= 0) depende de `politica`:
+        "ignora"   -> no suma ni reinicia (la racha queda igual): L, empate, L sigue frenando. Es la opción segura.
+        "reinicia" -> vuelve a 0 como una ganada (más permisiva).
+    Una ganada (r > 0) siempre reinicia. El límite de pérdidas seguidas NO se toca acá."""
+    if umbral_R <= 0:
+        return racha + 1 if r < 0 else 0
+    if r <= -umbral_R:
+        return racha + 1
+    if r > 0:
+        return 0
+    if politica not in POLITICAS_EMPATE:
+        raise ValueError(f"política de empate desconocida: {politica!r}")
+    return racha if politica == "ignora" else 0
+
+
+def es_casi_empate(r: float, umbral_R: float) -> bool:
+    return umbral_R > 0 and -umbral_R < r <= 0
+
+
 def freno_total(equity: float, pico: float, max_caida_pct: float) -> bool:
     return pico > 0 and (pico - equity) / pico * 100 >= max_caida_pct
 

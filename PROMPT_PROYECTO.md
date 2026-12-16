@@ -90,6 +90,11 @@ Solo los bots de `real_parcial.bots` (config.yaml) operan con plata real en la c
 - **Reinstalar el lanzador tras un cambio:** `curl -fsSL https://raw.githubusercontent.com/johnsosa627-lang/Nexaris/main/fabrica/lab_cron.sh -o /usr/local/bin/nexaris_lab_cron.sh && chmod +x /usr/local/bin/nexaris_lab_cron.sh`.
 - **Primera corrida (prueba manual 12/12):** 2/2 estudios con datos reales, informe por Telegram OK. Ninguna mejora supera al equipo actual (se conservan los 8 titulares y el riesgo 0,30%).
 
+## Propuestas 16/12/2026 (PR aparte, SIN mergear: decide John)
+
+- **Avisos de datos agrupados:** cuando salen varios datos de EE.UU. a la misma hora (ej. «Retail Sales m/m» y «Core Retail Sales m/m») va un solo aviso previo y un solo aviso de pausa que los nombra a todos. La ventana de pausa es la misma y cada dato se sigue anotando por separado en `/noticias`. Solo cambia los mensajes.
+- **Freno diario y casi empates (APAGADO):** el 16/12 el freno saltó con una operación de BTC que perdió 0,11 USDT (stop en la entrada). Se agregó `riesgo.freno_umbral_empate_R` (0 = como siempre) y `riesgo.freno_empate_politica` (`ignora` / `reinicia`). Estudio de solo lectura: `python -m fabrica.estudio_freno_empates --sintetico|--vivo|--backtest`. No cambia el límite de 2 pérdidas seguidas, el −3% diario ni el riesgo 0,30%. Antes de prender: correr `--vivo --backtest` en el servidor y decidir con datos reales.
+
 ## Revisión semanal 14/12/2026 (domingo)
 
 - **Sistema sano, semana en verde:** neto titulares 7 días +9.84 USDT (ya con comisiones; sin funding), cuenta 5049.98, drawdown 0.0%. El resultado lo cargó ADA 15m (+13.46); el resto de titulares empató o perdió poco. 8 titulares, 43 suplentes, operaciones abiertas todas con stop. Lab (corrió solo el lunes) confirma que el equipo actual es lo mejor: ninguna mejora robusta, no se cambia nada. Noticias de la semana: nada que obligue a actuar. Graduación: faltan 1 de 5 (el que más operó lleva 19 de 30 ops).

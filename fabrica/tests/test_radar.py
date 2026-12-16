@@ -167,3 +167,65 @@ def test_registro_de_noticias_anota_y_sigue_el_precio(tmp_path):
     assert len(r2.registro) == n
     texto = r2.texto_noticias()
     assert "Registro de noticias" in texto and "1h: -2.00% (subió 0 de" in texto
+
+
+def test_datos_a_la_misma_hora_van_en_un_solo_aviso_sin_perder_ninguno(tmp_path):
+    """Retail Sales y Core Retail Sales salen juntos: un aviso previo y uno de pausa que nombran a los dos,
+    la misma ventana de pausa de siempre, y cada dato anotado por separado en el registro."""
+    global CALENDARIO
+    viejo = CALENDARIO
+    CALENDARIO = [
+        {"title": "Core Retail Sales m/m", "country": "USD", "impact": "High", "date": "2026-12-16T13:30:00+00:00"},
+        {"title": "Retail Sales m/m", "country": "USD", "impact": "High", "date": "2026-12-16T13:30:00+00:00"},
+        {"title": "Retail Sales m/m", "country": "USD", "impact": "High", "date": "2026-12-16T13:30:00+00:00"},  # repetido
+        {"title": "Crude Oil Inventories", "country": "USD", "impact": "High", "date": "2026-12-16T15:30:00+00:00"},
+    ]
+    try:
+        cfg = cargar_config()
+        for k in ("bitcoin", "noticias", "miedo"):
+            cfg["radar"][k] = False
+        estado, msgs, t = {}, [], {"ahora": _ts("2026-12-16T12:34:00")}
+        r = Radar(cfg, estado, MercadoBTC(velas_btc(0, t["ahora"])), msgs.append, reloj=lambda: t["ahora"],
+                  http_get=http(), carpeta=str(tmp_path))
+        r.revisar()
+        r.revisar()  # repetir la revisión no repite el aviso
+        assert len(msgs) == 1
+        assert "2 datos" in msgs[0] and "«Core Retail Sales m/m» y «Retail Sales m/m»" in msgs[0]
+        assert "13:30 UTC" in msgs[0] and "Crude" not in msgs[0]
+        t["ahora"] = _ts("2026-12-16T13:05:00")
+        r.revisar()
+        r.revisar()
+        pausas = [m for m in msgs if m.startswith("⏸")]
+        assert len(pausas) == 1 and "Core Retail Sales" in pausas[0] and "«Retail Sales m/m»" in pausas[0]
+        assert "Core Retail Sales" in r.bloqueo() and "Retail Sales m/m" in r.bloqueo()
+        assert estado["radar"]["hasta"] == _ts("2026-12-16T14:00:00")  # misma ventana: 30 min antes y 30 después
+        t["ahora"] = _ts("2026-12-16T13:31:00")
+        r.revisar()
+        anotados = [x["titulo"] for x in r.registro]
+        assert sorted(anotados) == ["Core Retail Sales m/m", "Retail Sales m/m"]  # cada dato por separado
+        t["ahora"] = _ts("2026-12-16T14:01:00")
+        r.revisar()
+        assert r.bloqueo() is None
+        assert not any("Crude" in m for m in msgs[:3])
+    finally:
+        CALENDARIO = viejo
+
+
+def test_no_repite_lo_ya_avisado_antes_de_agrupar_y_avisa_solo_lo_nuevo():
+    """Compatibilidad: si antes de actualizar ya se avisó «Retail Sales m/m» (claves viejas), después solo se
+    avisa el que faltaba."""
+    global CALENDARIO
+    viejo = CALENDARIO
+    cuando = int(_ts("2026-12-16T13:30:00"))
+    CALENDARIO = [
+        {"title": "Retail Sales m/m", "country": "USD", "impact": "High", "date": "2026-12-16T13:30:00+00:00"},
+        {"title": "Core Retail Sales m/m", "country": "USD", "impact": "High", "date": "2026-12-16T13:30:00+00:00"},
+    ]
+    try:
+        r, estado, msgs, t = armar(_ts("2026-12-16T12:40:00"), solo=["calendario"])
+        estado["radar"]["avisados"] = [f"cal-Retail Sales m/m-{cuando}-previo"]
+        r.revisar()
+        assert len(msgs) == 1 and "un dato" in msgs[0] and "«Core Retail Sales m/m»" in msgs[0]
+        assert "«Retail Sales m/m»" not in msgs[0]
+    finally:
+        CALENDARIO = viejo
