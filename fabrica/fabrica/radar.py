@@ -31,6 +31,18 @@ PLAZOS_HORAS = (1, 4, 24)
 MAX_REGISTRO = 3000   # ~1 MB como mucho: unos años de noticias
 
 
+def _lista(titulos) -> str:
+    """«A», «A» y «B», «A», «B» y «C»."""
+    q = [f"«{t}»" for t in titulos]
+    return q[0] if len(q) == 1 else ", ".join(q[:-1]) + " y " + q[-1]
+
+
+def _datos_texto(titulos) -> str:
+    if len(titulos) == 1:
+        return f"un dato económico fuerte de EE.UU.: {_lista(titulos)}"
+    return f"{len(titulos)} datos económicos fuertes de EE.UU. a la vez: {_lista(titulos)}"
+
+
 class Radar:
     def __init__(self, cfg: dict, estado: dict, mercado, enviar: Callable[[str], None],
                  reloj: Callable[[], float] = time.time, http_get: Callable = requests.get,
@@ -172,8 +184,12 @@ class Radar:
                 log.warning("Radar (%s): %s", nombre, e)
 
     def _calendario(self):
+        """Datos fuertes de EE.UU. Los que salen a la MISMA hora (ej. «Retail Sales m/m» y «Core Retail Sales
+        m/m») van en un solo aviso previo y un solo aviso de pausa, nombrando todos. La ventana de pausa es la
+        misma de siempre y cada dato se sigue anotando por separado en el registro de noticias."""
         eventos = json.loads(self._bajar(URL_CALENDARIO, 6 * 3600))
         ahora = self.reloj()
+        por_hora = {}  # instante -> títulos, en el orden del calendario y sin repetidos
         for ev in eventos:
             if ev.get("impact") != "High" or ev.get("country") != "USD":
                 continue
@@ -181,21 +197,41 @@ class Radar:
                 cuando = datetime.fromisoformat(ev["date"]).timestamp()
             except (KeyError, ValueError):
                 continue
+            titulos = por_hora.setdefault(cuando, [])
             titulo = ev.get("title", "dato económico")
+            if titulo not in titulos:
+                titulos.append(titulo)
+        for cuando in sorted(por_hora):
+            titulos = por_hora[cuando]
             desde = cuando - self.C["minutos_antes"] * 60
             hasta = cuando + self.C["minutos_despues"] * 60
-            clave = f"cal-{titulo}-{int(cuando)}"
+            claves = {t: f"cal-{t}-{int(cuando)}" for t in titulos}  # mismas claves que antes (no re-avisa)
             if cuando - self.C["aviso_previo_min"] * 60 <= ahora < desde:
                 hora = datetime.fromtimestamp(cuando, tz=timezone.utc).strftime("%H:%M UTC")
-                self._avisar_una_vez(clave + "-previo",
-                                     f"📅 A las {hora} sale un dato económico fuerte de EE.UU.: «{titulo}». "
-                                     f"Suele mover mucho el precio, así que pauso las entradas nuevas desde "
-                                     f"{self.C['minutos_antes']} min antes hasta {self.C['minutos_despues']} min después.")
+                nuevos = self._sin_avisar([claves[t] + "-previo" for t in titulos], titulos)
+                if nuevos:
+                    self.enviar(f"📅 A las {hora} sale{'n' if len(nuevos) > 1 else ''} "
+                                f"{_datos_texto(nuevos)}. Suele mover mucho el precio, así que pauso las entradas "
+                                f"nuevas desde {self.C['minutos_antes']} min antes hasta "
+                                f"{self.C['minutos_despues']} min después.")
             if cuando <= ahora < hasta:
-                self._anotar(clave, "dato económico EE.UU.", titulo)
+                for t in titulos:
+                    self._anotar(claves[t], "dato económico EE.UU.", t)
             if desde <= ahora < hasta:
-                self._pausar(0, f"dato económico de EE.UU. «{titulo}»", hasta=hasta)
-                self._avisar_una_vez(clave + "-pausa", f"⏸ Pausa por el dato «{titulo}». Las operaciones abiertas siguen con su stop.")
+                self._pausar(0, f"dato{'s' if len(titulos) > 1 else ''} económico{'s' if len(titulos) > 1 else ''} "
+                                f"de EE.UU. {_lista(titulos)}", hasta=hasta)
+                nuevos = self._sin_avisar([claves[t] + "-pausa" for t in titulos], titulos)
+                if nuevos:
+                    self.enviar(f"⏸ Pausa por {'los datos' if len(nuevos) > 1 else 'el dato'} {_lista(nuevos)}. "
+                                "Las operaciones abiertas siguen con su stop.")
+
+    def _sin_avisar(self, claves, titulos):
+        """Marca como avisadas las claves que faltaban y devuelve sus títulos (los ya avisados no se repiten)."""
+        nuevos = [t for c, t in zip(claves, titulos) if c not in self.e["avisados"]]
+        faltan = [c for c in claves if c not in self.e["avisados"]]
+        if faltan:
+            self.e["avisados"] = (self.e["avisados"] + faltan)[-500:]
+        return nuevos
 
     def _volatilidad(self):
         ventana = self.C["volatilidad_ventana_min"]
