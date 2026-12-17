@@ -142,6 +142,25 @@ def test_tp_maker_sin_tp_solo_pone_el_stop():
     assert len(cli.ordenes) == 1 and "stopLossPrice" in cli.ordenes[0][-1]
 
 
+def test_resultado_cierre_suma_llenados_parciales_del_tp():
+    """El TP maker puede llenarse en varios pedazos (parciales). resultado_cierre lee el registro
+    real del exchange y SUMA todos los cierres: la contabilidad final queda completa y correcta
+    aunque haya habido llenados parciales (caso nuevo que no existía con el TP a mercado)."""
+    cli = CcxtTP()
+    ej = EjecutorBinance(cli, 3, tp_maker=True)
+    # corto 30: dos compras parciales (10 + 20) que cierran la posición en dos pedazos
+    cli.trades = [
+        {"side": "sell", "amount": 30, "price": 0.50, "fee": {"cost": 0.0075, "currency": "USDT"}, "info": {}},
+        {"side": "buy", "amount": 10, "price": 0.48, "fee": {"cost": 0.0024, "currency": "USDT"},
+         "info": {"realizedPnl": "0.2"}},
+        {"side": "buy", "amount": 20, "price": 0.48, "fee": {"cost": 0.0048, "currency": "USDT"},
+         "info": {"realizedPnl": "0.4"}},
+    ]
+    salida, pnl = ej.resultado_cierre("XRP/USDT:USDT", {"lado": -1, "entrada": 0.5, "cantidad": 30, "abierta_ts": 0})
+    assert salida == pytest.approx(0.48)
+    assert pnl == pytest.approx(0.6 - (0.0075 + 0.0024 + 0.0048))
+
+
 def test_ejecutor_para_elige_clase():
     assert ejecutor_para("binance") is EjecutorBinance
     assert ejecutor_para("bybit") is EjecutorBybit
