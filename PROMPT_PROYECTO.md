@@ -95,6 +95,19 @@ Solo los bots de `real_parcial.bots` (config.yaml) operan con plata real en la c
 - **Sistema sano, semana en verde:** neto titulares 7 días +9.84 USDT (ya con comisiones; sin funding), cuenta 5049.98, drawdown 0.0%. El resultado lo cargó ADA 15m (+13.46); el resto de titulares empató o perdió poco. 8 titulares, 43 suplentes, operaciones abiertas todas con stop. Lab (corrió solo el lunes) confirma que el equipo actual es lo mejor: ninguna mejora robusta, no se cambia nada. Noticias de la semana: nada que obligue a actuar. Graduación: faltan 1 de 5 (el que más operó lleva 19 de 30 ops).
 - **A VIGILAR — deslizamiento alto en Demo Binance:** el deslizamiento promedio en la Demo de Binance viene **peor que en las pruebas** dos semanas seguidas (6/12 +0.053%, 14/12 +0.057%, vs 0.020% supuesto). **Solo afecta al simulado, NO a la plata real** (real va en −0.022% ✅, igual o mejor que las pruebas). Significa que las ganancias estimadas en demo son algo optimistas. Por ahora NO se toca nada. Si se vuelve crónico, revisar que el examen estime las ganancias de forma más realista (subir el deslizamiento supuesto para que el filtro sea MÁS exigente, nunca menos).
 
+## Estudio Lab: días +/−, costos y defensa (17/12/2026) — sin cambios
+
+Corrida manual del módulo nuevo `fabrica.estudio_dias_costos` (PR #120, abierto, sin mergear) en el VPS, con una copia temporal del archivo dentro del contenedor (solo lectura, se borra sola en la próxima actualización; no toca el bot vivo, `lab.py`, titulares ni parámetros). Costos reales comisión+slippage+funding, split entrenamiento 70% / fuera de muestra 30%. **Son resultados de backtest, NO garantía de rendimiento futuro. No se modificó producción.**
+
+- **Punto 1 — días verdes vs rojos (histórico ‖ fuera de muestra):**
+  - Verdes: 594 días, 82% ganadoras, R prom +1,16 ‖ 248 días, 79% ganadoras, R prom +1,15.
+  - Rojos: 604 días, 11% ganadoras, R prom −0,80 ‖ 300 días, 8% ganadoras, R prom −0,84.
+  - **La diferencia entre un día bueno y uno malo NO es el horario ni el clima** (ambos grupos comparten franja y clima): es el **% de aciertos**. Un día rojo es simplemente un día en que las señales fallan; no hay un "momento malo" para esquivar. Descriptivo: muestra el patrón, no la causa.
+- **Punto 5 — impacto real de los costos (fuera de muestra):** de +103,3% bruto a +84,4% neto → los costos se llevan **+18,8 puntos**. Desglose: **comisión −13,3 pts** (el grueso), **slippage −5,5 pts**, **funding −0,0 pts**. Medición real con el motor, no estimación. Bajar costos = operar menos veces o mejor fee/ejecución, no es un parámetro que se cambie.
+- **Punto 6 — recortar días negativos (simulación what-if):** equipo actual fuera de muestra 313 días negativos, neto +84,4%, rompe 0%. El freno diario con umbral −0,5R no recorta ningún día negativo (+0) y pierde neto (−2,3). **Ninguna regla defensiva recorta días rojos sin costo.** Regla elegida en entrenamiento y medida fuera de muestra; nada se aplicó.
+- **Conclusión:** el único hallazgo con peso es el de costos (casi todo comisión). El equipo ya está parejo; no hay días/horarios/climas malos para evitar ni freno que mejore sin perder plata. La palanca real para ganar más es pagar menos comisión, decisión de John y a medir aparte, no por intuición.
+- **Límites:** el Bloque A es descriptivo (patrón, no causa) y el C es simulación; una sola ventana fuera de muestra no es el futuro; recortar días rojos puede recortar también verdes. Nada de esto se aplicó.
+
 ## Revisión semanal 29/11/2026 (domingo)
 
 - **Bug real arreglado (PR #98):** Bybit devolvía error 110043 "leverage not modified" cuando el apalancamiento ya estaba puesto → `set_leverage` tiraba y se perdía la señal en CADA operación de ese símbolo (lo vimos en vivo con XRP). Ahora se ignora ese error benigno. Desplegado el 28/11. También tests nuevos (PR #96 reset de `desde` al sembrar, PR #97 cobertura del modo fondeo). Suite: 208 tests.
