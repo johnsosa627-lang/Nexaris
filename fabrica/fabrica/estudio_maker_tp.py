@@ -52,6 +52,18 @@ def _bruto_neto(trades):
     return float(trades["retorno"].sum()) if len(trades) else 0.0
 
 
+# Tasas de llenado como maker a considerar: NO asumimos que el 100% de los TP se llenan como maker.
+# Un TP que no se llena como límite cae al cierre de respaldo a mercado (taker) = costo de HOY → ahorro 0 en ese.
+# Por eso el ahorro neto a una tasa de llenado f es, de forma conservadora, ahorro_total × f.
+TASAS_LLENADO = (1.00, 0.90, 0.80, 0.70)
+
+
+def _sensibilidad(ahorro_full, tasas=TASAS_LLENADO):
+    """Ahorro neto a distintas tasas de llenado maker. No asume que todos los TP se llenan como maker:
+    los que caen al respaldo a mercado pagan taker (como hoy), así que no aportan ahorro ni penalizan."""
+    return [(t, ahorro_full * t) for t in tasas]
+
+
 def main(cfg=None, estado_path=None):
     cfg = cfg or cargar_config()
     riesgo = float((cfg.get("fondeo") or {}).get("riesgo_pct") or cfg["riesgo"]["riesgo_por_operacion_pct"])
@@ -112,16 +124,25 @@ def main(cfg=None, estado_path=None):
     ahorro_tot, n_tp = _ahorro_tp(fuera)
     bruto = _bruto_neto(fuera)
     print()
+    print("━━━ AHORRO NETO SEGÚN CUÁNTOS TP SE LLENAN COMO MAKER (no asumimos 100%) ━━━")
+    for tasa, ahorro in _sensibilidad(ahorro_tot):
+        linea = f"  {tasa*100:.0f}% de los TP como maker → +{ahorro*100:.2f} pts de capital"
+        if bruto > 0:
+            linea += f"  (+{(ahorro / bruto)*100:.1f}% sobre el neto del tramo)"
+        print(linea)
+    print("  (Los TP que NO se llenan como maker caen al cierre de respaldo a mercado = taker, como HOY: ahorro 0, sin penalizar.)")
+    print()
     print("━━━ LECTURA ━━━")
     print(f"• En el fuera de muestra, {n_tp} de {len(fuera)} operaciones salieron por take-profit.")
-    print(f"• Pasarlas de taker a maker ahorra +{ahorro_tot*100:.2f} puntos de capital en ese tramo.")
-    if bruto > 0:
-        print(f"• Eso es +{(ahorro_tot / bruto)*100:.1f}% sobre el neto del tramo ({bruto*100:+.1f}%).")
-    print("• Es un ahorro SEGURO: el TP es un precio objetivo; la orden límite ahí se llena cuando el precio llega.")
+    print(f"• Tope (todos maker): +{ahorro_tot*100:.2f} pts de capital" +
+          (f" (+{(ahorro_tot / bruto)*100:.1f}% sobre el neto del tramo {bruto*100:+.1f}%)." if bruto > 0 else "."))
+    print("• El TP es un precio objetivo: una orden límite reduceOnly puesta ahí se llena cuando el precio llega.")
     print()
     print("━━━ LÍMITES HONESTOS ━━━")
-    print("• Es una SIMULACIÓN de costos sobre histórico (backtest), NO ganancia real garantizada.")
-    print("• Solo baja la comisión de la salida por take-profit; entradas y stops siguen a mercado (taker).")
+    print("• Usa operaciones de BACKTEST (histórico) y sus precios de salida modelados, NO el registro real de la cuenta.")
+    print("• El '100%' es un TOPE (mejor caso). La tabla de arriba muestra el ahorro si parte de los TP no se llenan.")
+    print("• No modela llenados parciales ni reversiones tras un TP no llenado; por eso se da un rango, no un número único.")
+    print("• Solo baja la comisión de la salida por take-profit; entradas y stops siguen a mercado (taker) a propósito.")
     print("• La mejora es real pero modesta: es optimización de costo, no una ventaja nueva de estrategia.")
     print("• El ahorro real depende de tu nivel de comisión en Bybit (acá se usó estándar 0,055% / 0,020%).")
     print("• Nada se aplicó: los 8 titulares, el riesgo 0,30% y los parámetros siguen igual.")

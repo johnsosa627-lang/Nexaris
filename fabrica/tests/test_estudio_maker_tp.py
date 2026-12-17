@@ -50,6 +50,14 @@ def test_bruto_neto_suma_retornos():
     assert abs(mk._bruto_neto(t) - 0.025) < 1e-12
 
 
+def test_sensibilidad_escala_con_la_tasa_de_llenado():
+    # no asume 100%: a menor tasa de llenado maker, menor ahorro (lineal, sin penalizar los no llenados)
+    tabla = mk._sensibilidad(10.0, tasas=(1.0, 0.8, 0.5))
+    assert tabla[0] == (1.0, 10.0)
+    assert tabla[1] == (0.8, 8.0)
+    assert tabla[2] == (0.5, 5.0)
+
+
 def test_estudio_corre_y_reporta(tmp_path, capsys):
     simbolos = ["BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT"]
     escribir_mercados(str(tmp_path), simbolos, phi=0.3, n=6000, semilla=1)
