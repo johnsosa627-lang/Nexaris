@@ -55,6 +55,93 @@ def test_ejecutor_abre_protege_y_cierra():
     assert salida == pytest.approx(0.48) and pnl == pytest.approx(0.6 - 0.0147)
 
 
+class CcxtTP(CcxtFalso):
+    """Cliente falso que registra el PRECIO de cada orden y puede rechazar algunos tipos,
+    para probar el take-profit maker (límite post-only) y sus respaldos."""
+
+    def __init__(self, rechazar=()):
+        super().__init__()
+        self.rechazar = set(rechazar)  # 'limit' y/o 'tp_mercado'
+
+    def create_order(self, s, tipo, lado, q, precio=None, params=None):
+        params = params or {}
+        if tipo == "limit" and "limit" in self.rechazar:
+            raise Exception("post-only rechazado (el precio ya cruzó)")
+        if tipo == "market" and "takeProfitPrice" in params and "tp_mercado" in self.rechazar:
+            raise Exception("take-profit a mercado rechazado")
+        self.ordenes.append((tipo, lado, q, precio, params))
+        return {"average": 0.5, "filled": q}
+
+
+def _stops(ordenes):
+    return [o for o in ordenes if "stopLossPrice" in o[-1]]
+
+
+def test_tp_maker_pone_limite_post_only_y_el_stop_a_mercado():
+    """Con tp_maker: el stop sigue a mercado (disparo) y el take-profit es una orden LÍMITE
+    post-only reduceOnly al precio objetivo. Exactamente dos órdenes: ni de menos ni duplicadas."""
+    cli = CcxtTP()
+    ej = EjecutorBinance(cli, 3, tp_maker=True)
+    assert ej.proteger("XRP/USDT:USDT", -1, 30, 0.51, 0.48) == []
+    assert cli.ordenes[0] == ("market", "buy", 30, None, {"stopLossPrice": 0.51, "reduceOnly": True})
+    assert cli.ordenes[1] == ("limit", "buy", 30, 0.48, {"postOnly": True, "reduceOnly": True})
+    assert len(cli.ordenes) == 2
+
+
+def test_sin_tp_maker_el_take_profit_sigue_a_mercado():
+    """Sin tp_maker (por defecto) el comportamiento es idéntico al de siempre: todo a mercado."""
+    cli = CcxtTP()
+    ej = EjecutorBinance(cli, 3)
+    assert ej.proteger("XRP/USDT:USDT", -1, 30, 0.51, 0.48) == []
+    assert cli.ordenes[0] == ("market", "buy", 30, None, {"stopLossPrice": 0.51, "reduceOnly": True})
+    assert cli.ordenes[1] == ("market", "buy", 30, None, {"takeProfitPrice": 0.48, "reduceOnly": True})
+    assert len(cli.ordenes) == 2
+
+
+def test_tp_maker_si_rechazan_el_limite_cae_a_mercado():
+    """Si el exchange rechaza el límite post-only, el take-profit vuelve a mercado y la posición
+    nunca queda sin salida. El stop queda puesto UNA sola vez (no se duplica al reintentar)."""
+    cli = CcxtTP(rechazar=["limit"])
+    ej = EjecutorBinance(cli, 3, tp_maker=True)
+    assert ej.proteger("XRP/USDT:USDT", -1, 30, 0.51, 0.48) == []
+    assert len(_stops(cli.ordenes)) == 1
+    tp = [o for o in cli.ordenes if "takeProfitPrice" in o[-1]]
+    assert len(tp) == 1 and tp[0][0] == "market" and tp[0][-1]["takeProfitPrice"] == 0.48
+    # no quedó ninguna orden límite viva (la rechazada no se registró)
+    assert not [o for o in cli.ordenes if o[0] == "limit"]
+
+
+def test_tp_maker_si_todo_falla_igual_queda_el_stop():
+    """Peor caso: ni el límite ni el respaldo a mercado entran. Igual el stop queda puesto
+    (la posición NO queda sin protección) y se reporta solo el error del take-profit."""
+    cli = CcxtTP(rechazar=["limit", "tp_mercado"])
+    ej = EjecutorBinance(cli, 3, tp_maker=True)
+    errores = ej.proteger("XRP/USDT:USDT", -1, 30, 0.51, 0.48)
+    assert len(errores) == 1 and errores[0].startswith("take-profit:")
+    assert len(_stops(cli.ordenes)) == 1  # el stop entró igual
+
+
+def test_tp_maker_cerrar_cancela_el_limite_y_no_deja_nada_abierto():
+    """Al cerrar (por tiempo/señal/stop software), se cancelan TODAS las órdenes: la límite del
+    take-profit no queda viva ni duplica el cierre."""
+    cli = CcxtTP()
+    ej = EjecutorBinance(cli, 3, tp_maker=True)
+    ej.proteger("XRP/USDT:USDT", -1, 30, 0.51, 0.48)
+    cli.trades = [{"side": "sell", "amount": 30, "price": 0.5, "fee": {"cost": 0.0075, "currency": "USDT"}, "info": {}},
+                  {"side": "buy", "amount": 30, "price": 0.48, "fee": {"cost": 0.0072, "currency": "USDT"},
+                   "info": {"realizedPnl": "0.6"}}]
+    ej.cerrar("XRP/USDT:USDT", {"lado": -1, "entrada": 0.5, "cantidad": 30, "abierta_ts": 0})
+    assert ("cancelar", {"trigger": True}) in cli.ordenes and ("cancelar", {}) in cli.ordenes
+
+
+def test_tp_maker_sin_tp_solo_pone_el_stop():
+    """Si la estrategia no tiene take-profit, solo se pone el stop (ni límite ni nada de más)."""
+    cli = CcxtTP()
+    ej = EjecutorBinance(cli, 3, tp_maker=True)
+    assert ej.proteger("XRP/USDT:USDT", -1, 30, 0.51, None) == []
+    assert len(cli.ordenes) == 1 and "stopLossPrice" in cli.ordenes[0][-1]
+
+
 def test_ejecutor_para_elige_clase():
     assert ejecutor_para("binance") is EjecutorBinance
     assert ejecutor_para("bybit") is EjecutorBybit

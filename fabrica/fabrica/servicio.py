@@ -521,10 +521,14 @@ def main():
     if modo in ("testnet", "real") and not (clave and secreto):
         avisos.append(f"Faltan las claves de Binance para el modo {modo}: funciono en modo papel (simulado) mientras tanto.")
         modo = "papel"
+    tp_maker = bool(cfg["costos"].get("tp_maker", False))  # take-profit maker (apagado por defecto)
+    if tp_maker:
+        avisos.append("🏷️ Take-profit MAKER activado (costos.tp_maker): la salida por toma de ganancia se "
+                      "pone como orden límite post-only. Si no se llena, cae al cierre a mercado.")
     ejecutor = None
     if modo in ("testnet", "real"):
         ejecutor = Ejecutor(crear_cliente_privado(modo, clave, secreto, exchange), cfg["riesgo"]["apalancamiento_max"],
-                            cfg["costos"]["comision_pct"])
+                            cfg["costos"]["comision_pct"], tp_maker=tp_maker)
     if ejecutor is not None:
         try:
             saldo = ejecutor.saldo()
@@ -548,7 +552,8 @@ def main():
             avisos.append("Hay claves de la cuenta REAL pero ningún bot elegido en config (real_parcial.bots).")
         else:
             ejecutor_real = EjecutorBinance(crear_cliente_privado("real", clave_r, secreto_r),
-                                            cfg["riesgo"]["apalancamiento_max"], cfg["costos"]["comision_pct"])
+                                            cfg["riesgo"]["apalancamiento_max"], cfg["costos"]["comision_pct"],
+                                            tp_maker=tp_maker)
             try:
                 saldo = ejecutor_real.saldo()
                 log.info("Saldo en Binance Futuros (REAL): %.2f USDT", saldo)

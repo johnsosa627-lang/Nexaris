@@ -110,10 +110,15 @@ def _lado_orden(lado: int, cerrar: bool = False) -> str:
 
 
 class EjecutorBinance:
-    def __init__(self, cliente, apalancamiento: int = 3, comision_pct: float = 0.05):
+    def __init__(self, cliente, apalancamiento: int = 3, comision_pct: float = 0.05,
+                 tp_maker: bool = False):
         self.cliente = cliente
         self.apalancamiento = apalancamiento
         self.comision = comision_pct / 100
+        # tp_maker=True: el take-profit se pone como orden LÍMITE post-only (maker, comisión más
+        # baja) en vez de a mercado (taker). El stop y las entradas NO cambian. Apagado por defecto:
+        # solo se prende desde config (costos.tp_maker) cuando John lo autoriza.
+        self.tp_maker = tp_maker
         self._preparados = set()
 
     def preparar(self, simbolo: str):
@@ -179,19 +184,54 @@ class EjecutorBinance:
         except Exception:  # noqa: BLE001
             return precio
 
-    def proteger(self, simbolo: str, lado: int, cantidad: float, stop: float, tp: Optional[float]) -> list:
-        """Pone stop-loss (y take-profit si hay) en el exchange. Devuelve la lista de errores."""
-        errores = []
-        ordenes = [("stop-loss", {"stopLossPrice": self._precio_ok(simbolo, stop)})]
-        if tp is not None:
-            ordenes.append(("take-profit", {"takeProfitPrice": self._precio_ok(simbolo, tp)}))
-        for nombre, extra in ordenes:
-            try:
-                self.cliente.create_order(simbolo, "market", _lado_orden(lado, cerrar=True), cantidad, None,
+    def _orden_cierre(self, simbolo, lado, cantidad, tipo, precio, extra):
+        """Una orden que SOLO puede reducir la posición (reduceOnly): nunca abre nada nuevo."""
+        return self.cliente.create_order(simbolo, tipo, _lado_orden(lado, cerrar=True), cantidad, precio,
                                           {**extra, "reduceOnly": True})
-            except Exception as e:  # noqa: BLE001
-                log.error("No se pudo poner el %s en %s: %s", nombre, simbolo, e)
-                errores.append(f"{nombre}: {e}")
+
+    def _tp_mercado(self, simbolo, lado, cantidad, tp) -> Optional[str]:
+        """Take-profit a MERCADO (taker): disparo por precio, como siempre. Devuelve el error o None."""
+        try:
+            self._orden_cierre(simbolo, lado, cantidad, "market", None,
+                               {"takeProfitPrice": self._precio_ok(simbolo, tp)})
+            return None
+        except Exception as e:  # noqa: BLE001
+            log.error("No se pudo poner el take-profit en %s: %s", simbolo, e)
+            return f"take-profit: {e}"
+
+    def _tp_maker(self, simbolo, lado, cantidad, tp) -> Optional[str]:
+        """Take-profit como orden LÍMITE post-only (maker, reduceOnly): comisión más baja.
+
+        Si el exchange la rechaza (el precio ya cruzó y post-only no puede ser maker, o cualquier
+        otro motivo), NO deja la posición sin salida: cae al take-profit a mercado de siempre.
+        El stop-loss ya quedó puesto aparte, así que la posición nunca queda sin protección.
+        """
+        try:
+            self._orden_cierre(simbolo, lado, cantidad, "limit", self._precio_ok(simbolo, tp),
+                               {"postOnly": True})
+            return None
+        except Exception as e:  # noqa: BLE001
+            log.warning("Take-profit maker rechazado en %s (%s): vuelvo al take-profit a mercado.", simbolo, e)
+            return self._tp_mercado(simbolo, lado, cantidad, tp)
+
+    def proteger(self, simbolo: str, lado: int, cantidad: float, stop: float, tp: Optional[float]) -> list:
+        """Pone stop-loss (y take-profit si hay) en el exchange. Devuelve la lista de errores.
+
+        El stop-loss SIEMPRE se pone PRIMERO y por separado: aunque el take-profit falle, la
+        posición nunca queda sin protección. Con tp_maker=True el take-profit es una orden límite
+        post-only (maker); si no se puede, vuelve al take-profit a mercado.
+        """
+        errores = []
+        try:
+            self._orden_cierre(simbolo, lado, cantidad, "market", None,
+                               {"stopLossPrice": self._precio_ok(simbolo, stop)})
+        except Exception as e:  # noqa: BLE001
+            log.error("No se pudo poner el stop-loss en %s: %s", simbolo, e)
+            errores.append(f"stop-loss: {e}")
+        if tp is not None:
+            err = (self._tp_maker if self.tp_maker else self._tp_mercado)(simbolo, lado, cantidad, tp)
+            if err:
+                errores.append(err)
         return errores
 
     def cancelar_protecciones(self, simbolo: str):
