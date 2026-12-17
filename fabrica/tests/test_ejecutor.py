@@ -161,6 +161,50 @@ def test_resultado_cierre_suma_llenados_parciales_del_tp():
     assert pnl == pytest.approx(0.6 - (0.0075 + 0.0024 + 0.0048))
 
 
+def test_medir_salida_desglosa_maker_vs_taker():
+    """Con tp_maker, resultado_cierre deja en ultimo_desglose cuántos cierres fueron maker vs taker,
+    la comisión real de salida y cuánto habría costado todo a taker (el ahorro). Solo medición: no
+    cambia el precio ni el resultado que devuelve."""
+    cli = CcxtFalso()
+    ej = EjecutorBinance(cli, 3, comision_pct=0.05, tp_maker=True)  # self.comision = 0.0005
+    # cierre de un short en dos pedazos: uno maker (comisión chica) y uno taker
+    cli.trades = [
+        {"side": "sell", "amount": 30, "price": 0.50, "fee": {"cost": 0.0075, "currency": "USDT"}, "info": {}},
+        {"side": "buy", "amount": 10, "price": 0.48, "takerOrMaker": "maker",
+         "fee": {"cost": 0.00096, "currency": "USDT"}, "info": {"realizedPnl": "0.2"}},
+        {"side": "buy", "amount": 20, "price": 0.48, "takerOrMaker": "taker",
+         "fee": {"cost": 0.0048, "currency": "USDT"}, "info": {"realizedPnl": "0.4"}},
+    ]
+    ej.resultado_cierre("XRP/USDT:USDT", {"lado": -1, "entrada": 0.5, "cantidad": 30, "abierta_ts": 0})
+    d = ej.ultimo_desglose
+    assert d["fills"] == 2 and d["fills_maker"] == 1 and d["fills_taker"] == 1
+    nocional = 0.48 * 10 + 0.48 * 20
+    assert d["nocional"] == pytest.approx(nocional)
+    assert d["comision_salida"] == pytest.approx(0.00096 + 0.0048)
+    assert d["comision_taker_equiv"] == pytest.approx(nocional * 0.0005)
+    assert d["ahorro"] == pytest.approx(nocional * 0.0005 - (0.00096 + 0.0048))
+
+
+def test_sin_tp_maker_no_mide_desglose():
+    """Sin tp_maker, resultado_cierre NO arma ningún desglose: ultimo_desglose queda en None."""
+    cli = CcxtFalso()
+    ej = EjecutorBinance(cli, 3)
+    cli.trades = [{"side": "sell", "amount": 30, "price": 0.5, "fee": {"cost": 0.0075, "currency": "USDT"}, "info": {}},
+                  {"side": "buy", "amount": 30, "price": 0.48, "takerOrMaker": "maker",
+                   "fee": {"cost": 0.0072, "currency": "USDT"}, "info": {"realizedPnl": "0.6"}}]
+    ej.resultado_cierre("XRP/USDT:USDT", {"lado": -1, "entrada": 0.5, "cantidad": 30, "abierta_ts": 0})
+    assert ej.ultimo_desglose is None
+
+
+def test_fee_usdt_ignora_comision_en_otra_moneda():
+    """La comisión solo se cuenta si viene en USDT (o sin moneda). Una comisión en BNB no se suma
+    como si fuera USDT: se descarta para no ensuciar la medición."""
+    assert EjecutorBinance._fee_usdt({"fee": {"cost": 0.01, "currency": "USDT"}}) == pytest.approx(0.01)
+    assert EjecutorBinance._fee_usdt({"fee": {"cost": 0.01, "currency": "BNB"}}) == 0.0
+    assert EjecutorBinance._fee_usdt({"fee": {"cost": 0.01}}) == pytest.approx(0.01)
+    assert EjecutorBinance._fee_usdt({}) == 0.0
+
+
 def test_ejecutor_para_elige_clase():
     assert ejecutor_para("binance") is EjecutorBinance
     assert ejecutor_para("bybit") is EjecutorBybit

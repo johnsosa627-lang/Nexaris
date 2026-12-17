@@ -119,6 +119,9 @@ class EjecutorBinance:
         # baja) en vez de a mercado (taker). El stop y las entradas NO cambian. Apagado por defecto:
         # solo se prende desde config (costos.tp_maker) cuando John lo autoriza.
         self.tp_maker = tp_maker
+        # Medición del TP maker: desglose de la ÚLTIMA salida (maker/taker, comisión real y ahorro). Lo lee
+        # la liga para registrarlo. Queda en None hasta que haya un cierre leído del exchange.
+        self.ultimo_desglose = None
         self._preparados = set()
 
     def preparar(self, simbolo: str):
@@ -266,9 +269,26 @@ class EjecutorBinance:
         """Ganancia/pérdida realizada de una operación (Binance la pone en info.realizedPnl)."""
         return float((t.get("info") or {}).get("realizedPnl", 0) or 0)
 
+    @staticmethod
+    def _fee_usdt(t: dict) -> float:
+        fee = t.get("fee") or {}
+        return float(fee.get("cost") or 0) if fee.get("currency") in (None, "USDT") else 0.0
+
+    def _medir_salida(self, cierres: list):
+        """Desglose de las ejecuciones de salida para medir el TP maker: cuántas fueron maker vs taker, la
+        comisión real cobrada en la salida y cuánto habría costado todo a taker (el ahorro). Solo medición."""
+        maker = sum(1 for t in cierres if (t.get("takerOrMaker") == "maker"))
+        nocional = sum(float(t["price"]) * float(t["amount"]) for t in cierres)
+        comision_salida = sum(self._fee_usdt(t) for t in cierres)
+        equiv_taker = nocional * self.comision  # lo que costaría esa misma salida 100% a taker
+        self.ultimo_desglose = {"fills": len(cierres), "fills_maker": maker, "fills_taker": len(cierres) - maker,
+                                "nocional": nocional, "comision_salida": comision_salida,
+                                "comision_taker_equiv": equiv_taker, "ahorro": equiv_taker - comision_salida}
+
     def resultado_cierre(self, simbolo: str, pos: dict, precio_estimado: Optional[float] = None) -> Tuple[float, float]:
         """Precio de salida y resultado en USDT, leídos de las operaciones reales del exchange."""
         self.cancelar_protecciones(simbolo)
+        self.ultimo_desglose = None
         desde = int(pos.get("abierta_ts", 0)) - 5_000
         for intento in range(3):
             try:
@@ -281,8 +301,9 @@ class EjecutorBinance:
                 cantidad = sum(float(t["amount"]) for t in cierres)
                 salida = sum(float(t["price"]) * float(t["amount"]) for t in cierres) / cantidad
                 realizado = sum(self._realizado_de_trade(t) for t in cierres)
-                comisiones = sum(float((t.get("fee") or {}).get("cost") or 0) for t in trades
-                                 if (t.get("fee") or {}).get("currency") in (None, "USDT"))
+                comisiones = sum(self._fee_usdt(t) for t in trades)
+                if self.tp_maker:
+                    self._medir_salida(cierres)
                 return salida, realizado - comisiones
             time.sleep(1 + intento)
         salida = float(precio_estimado or self.precio(simbolo))

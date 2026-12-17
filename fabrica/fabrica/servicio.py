@@ -184,7 +184,10 @@ class Servicio:
 
         if local.hour >= self.S["hora_resumen"] and t.get("noche") != local.date().isoformat():
             t["noche"] = local.date().isoformat()
-            self.enviar(self.liga.texto_noche())
+            resumen = self.liga.texto_noche()
+            if (self.liga.e.get("maker_demo") or {}).get("cierres"):
+                resumen += "\n\n" + self.liga.texto_maker()  # medición del TP maker si está corriendo en Demo
+            self.enviar(resumen)
 
         # Alerta preventiva de drawdown: avisa UNA vez al cruzar el umbral y no repite hasta que se recupera.
         caida = self.liga.caida_desde_pico_pct()
@@ -370,6 +373,7 @@ class Servicio:
         tg.registrar("/diagnostico", self.cmd_diagnostico)
         tg.registrar("/inteligencia", self.cmd_inteligencia)
         tg.registrar("/graduacion", lambda a: self.liga.texto_preparacion())
+        tg.registrar("/maker", lambda a: L.texto_maker())
         tg.registrar("/radar", lambda a: self.radar.texto() if self.radar else "El radar externo está apagado (config.yaml).")
         tg.registrar("/clima", lambda a: L.texto_clima())
         tg.registrar("/noticias", lambda a: self.radar.texto_noticias() if self.radar else "El radar externo está apagado.")
@@ -480,6 +484,7 @@ AYUDA = ("Comandos:\n/estado — prendido o apagado, plata, práctica o real\n/h
          "/diagnostico — ¿hubo señales que no se operaron? (revisa cada bot)\n"
          "/inteligencia — informe de supervisión: cuenta, posiciones, mercado y escenarios (solo lee)\n"
          "/graduacion — ¿cuánto falta para poder usar plata real?\n"
+         "/maker — medición del TP maker en Demo: % maker, comisiones y ahorro neto (si está activo)\n"
          "/pausar — no abrir operaciones nuevas\n/reanudar — seguir\n/cerrar_todo — cerrar todo y pausar")
 
 
@@ -493,6 +498,15 @@ def configurar_log(carpeta):
     raiz = logging.getLogger()
     raiz.setLevel(logging.INFO)
     raiz.handlers = [archivo, consola]
+
+
+def tp_maker_permitido(pedido: bool, exchange: str, modo: str, fondeo_activo: bool) -> bool:
+    """Triple candado del TP maker: SOLO puede funcionar en Binance Demo (práctica). Protegido por código:
+    nunca en Bybit (HyroTrader), nunca con plata real (modo real), nunca en examen de fondeo. Ante CUALQUIER
+    duda sobre exchange/modo/cuenta, devuelve False (apagado). Decide con lo que el propio bot tiene en el
+    entorno, sin que nadie verifique a mano en qué cuenta corre."""
+    return bool(pedido) and str(exchange).strip().lower() == "binance" \
+        and str(modo).strip().lower() == "testnet" and not fondeo_activo
 
 
 def main():
@@ -521,10 +535,21 @@ def main():
     if modo in ("testnet", "real") and not (clave and secreto):
         avisos.append(f"Faltan las claves de Binance para el modo {modo}: funciono en modo papel (simulado) mientras tanto.")
         modo = "papel"
-    tp_maker = bool(cfg["costos"].get("tp_maker", False))  # take-profit maker (apagado por defecto)
-    if tp_maker:
-        avisos.append("🏷️ Take-profit MAKER activado (costos.tp_maker): la salida por toma de ganancia se "
-                      "pone como orden límite post-only. Si no se llena, cae al cierre a mercado.")
+    # ---------------------------------------------------------------- TRIPLE CANDADO del TP maker
+    # El take-profit maker SOLO puede funcionar en Binance Demo (la cuenta de práctica). Protegido POR
+    # CÓDIGO (no solo por config): nunca en Bybit (HyroTrader), nunca con plata real, nunca en examen de
+    # fondeo. El bot detecta solo en qué cuenta corre (EXCHANGE/MODO/FONDEO) y ante CUALQUIER duda queda
+    # apagado. Aunque config.yaml traiga tp_maker:true, la cuenta de fondeo y la real NO lo activan.
+    tp_maker_pedido = bool(cfg["costos"].get("tp_maker", False))
+    fondeo_activo = bool((cfg.get("fondeo") or {}).get("activo"))
+    tp_maker = tp_maker_permitido(tp_maker_pedido, exchange, modo, fondeo_activo)  # <- único caso permitido
+    if tp_maker_pedido and not tp_maker:
+        avisos.append(f"🔒 Take-profit MAKER PEDIDO pero NO se activa (protegido por código): solo funciona en "
+                      f"Binance Demo. Acá exchange={exchange}, modo={modo}, fondeo={'sí' if fondeo_activo else 'no'}. "
+                      "Queda APAGADO para no tocar la cuenta de fondeo ni la real.")
+    elif tp_maker:
+        avisos.append("🏷️ Take-profit MAKER ACTIVO — SOLO en Binance Demo (práctica). Entradas y stops iguales; "
+                      "si un límite no se llena, cae al cierre a mercado. La cuenta de fondeo y la real no se tocan.")
     ejecutor = None
     if modo in ("testnet", "real"):
         ejecutor = Ejecutor(crear_cliente_privado(modo, clave, secreto, exchange), cfg["riesgo"]["apalancamiento_max"],
@@ -551,9 +576,10 @@ def main():
         elif not ((cfg.get("real_parcial") or {}).get("bots") or ((cfg.get("real_parcial") or {}).get("auto") or {}).get("activo")):
             avisos.append("Hay claves de la cuenta REAL pero ningún bot elegido en config (real_parcial.bots).")
         else:
+            # La cuenta REAL NUNCA usa TP maker: protegido por código, pase lo que pase en config.
             ejecutor_real = EjecutorBinance(crear_cliente_privado("real", clave_r, secreto_r),
                                             cfg["riesgo"]["apalancamiento_max"], cfg["costos"]["comision_pct"],
-                                            tp_maker=tp_maker)
+                                            tp_maker=False)
             try:
                 saldo = ejecutor_real.saldo()
                 log.info("Saldo en Binance Futuros (REAL): %.2f USDT", saldo)
