@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from fabrica.servicio import Servicio, texto_error
+from fabrica.servicio import Servicio, texto_error, tp_maker_permitido
 from fabrica.telegram import Telegram
 from tests.conftest import H, serie_mercado
 from tests.test_vivo import MercadoFalso, cfg_prueba, liga_papel, registro
@@ -316,3 +316,28 @@ def test_telegram_pasa_a_conexiones_cortas_si_las_largas_se_cortan(monkeypatch):
     with pytest.raises(Fin):
         tg._bucle()
     assert esperas[:3] == [25, 25, 0] and recibidos and tg._offset == 8
+
+
+# ------------------------------------------------------------------ triple candado del TP maker
+def test_tp_maker_permitido_solo_en_binance_demo():
+    """El TP maker SOLO se permite en Binance + testnet (Demo) + sin fondeo. Detectado por código
+    desde el entorno del bot: ante cualquier otra combinación queda apagado, sin que nadie verifique
+    a mano en qué cuenta corre."""
+    # único caso permitido: Binance Demo (práctica), pedido en config
+    assert tp_maker_permitido(True, "binance", "testnet", False) is True
+    # si no está pedido en config, apagado aunque sea Binance Demo
+    assert tp_maker_permitido(False, "binance", "testnet", False) is False
+    # Bybit (HyroTrader, cuenta de fondeo): NUNCA, protegido por código
+    assert tp_maker_permitido(True, "bybit", "testnet", False) is False
+    # plata real: NUNCA
+    assert tp_maker_permitido(True, "binance", "real", False) is False
+    # modo papel (simulado): NO (no hay ejecutor real que medir)
+    assert tp_maker_permitido(True, "binance", "papel", False) is False
+    # examen de fondeo activo aunque el exchange diga binance: NUNCA
+    assert tp_maker_permitido(True, "binance", "testnet", True) is False
+
+
+def test_tp_maker_permitido_tolera_mayusculas_y_espacios():
+    """Ante dudas de formato (mayúsculas, espacios), igual decide bien el único caso permitido."""
+    assert tp_maker_permitido(True, "  Binance ", " TESTNET ", False) is True
+    assert tp_maker_permitido(True, "BYBIT", "testnet", False) is False

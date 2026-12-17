@@ -110,10 +110,18 @@ def _lado_orden(lado: int, cerrar: bool = False) -> str:
 
 
 class EjecutorBinance:
-    def __init__(self, cliente, apalancamiento: int = 3, comision_pct: float = 0.05):
+    def __init__(self, cliente, apalancamiento: int = 3, comision_pct: float = 0.05,
+                 tp_maker: bool = False):
         self.cliente = cliente
         self.apalancamiento = apalancamiento
         self.comision = comision_pct / 100
+        # tp_maker=True: el take-profit se pone como orden LÍMITE post-only (maker, comisión más
+        # baja) en vez de a mercado (taker). El stop y las entradas NO cambian. Apagado por defecto:
+        # solo se prende desde config (costos.tp_maker) cuando John lo autoriza.
+        self.tp_maker = tp_maker
+        # Medición del TP maker: desglose de la ÚLTIMA salida (maker/taker, comisión real y ahorro). Lo lee
+        # la liga para registrarlo. Queda en None hasta que haya un cierre leído del exchange.
+        self.ultimo_desglose = None
         self._preparados = set()
 
     def preparar(self, simbolo: str):
@@ -179,19 +187,54 @@ class EjecutorBinance:
         except Exception:  # noqa: BLE001
             return precio
 
-    def proteger(self, simbolo: str, lado: int, cantidad: float, stop: float, tp: Optional[float]) -> list:
-        """Pone stop-loss (y take-profit si hay) en el exchange. Devuelve la lista de errores."""
-        errores = []
-        ordenes = [("stop-loss", {"stopLossPrice": self._precio_ok(simbolo, stop)})]
-        if tp is not None:
-            ordenes.append(("take-profit", {"takeProfitPrice": self._precio_ok(simbolo, tp)}))
-        for nombre, extra in ordenes:
-            try:
-                self.cliente.create_order(simbolo, "market", _lado_orden(lado, cerrar=True), cantidad, None,
+    def _orden_cierre(self, simbolo, lado, cantidad, tipo, precio, extra):
+        """Una orden que SOLO puede reducir la posición (reduceOnly): nunca abre nada nuevo."""
+        return self.cliente.create_order(simbolo, tipo, _lado_orden(lado, cerrar=True), cantidad, precio,
                                           {**extra, "reduceOnly": True})
-            except Exception as e:  # noqa: BLE001
-                log.error("No se pudo poner el %s en %s: %s", nombre, simbolo, e)
-                errores.append(f"{nombre}: {e}")
+
+    def _tp_mercado(self, simbolo, lado, cantidad, tp) -> Optional[str]:
+        """Take-profit a MERCADO (taker): disparo por precio, como siempre. Devuelve el error o None."""
+        try:
+            self._orden_cierre(simbolo, lado, cantidad, "market", None,
+                               {"takeProfitPrice": self._precio_ok(simbolo, tp)})
+            return None
+        except Exception as e:  # noqa: BLE001
+            log.error("No se pudo poner el take-profit en %s: %s", simbolo, e)
+            return f"take-profit: {e}"
+
+    def _tp_maker(self, simbolo, lado, cantidad, tp) -> Optional[str]:
+        """Take-profit como orden LÍMITE post-only (maker, reduceOnly): comisión más baja.
+
+        Si el exchange la rechaza (el precio ya cruzó y post-only no puede ser maker, o cualquier
+        otro motivo), NO deja la posición sin salida: cae al take-profit a mercado de siempre.
+        El stop-loss ya quedó puesto aparte, así que la posición nunca queda sin protección.
+        """
+        try:
+            self._orden_cierre(simbolo, lado, cantidad, "limit", self._precio_ok(simbolo, tp),
+                               {"postOnly": True})
+            return None
+        except Exception as e:  # noqa: BLE001
+            log.warning("Take-profit maker rechazado en %s (%s): vuelvo al take-profit a mercado.", simbolo, e)
+            return self._tp_mercado(simbolo, lado, cantidad, tp)
+
+    def proteger(self, simbolo: str, lado: int, cantidad: float, stop: float, tp: Optional[float]) -> list:
+        """Pone stop-loss (y take-profit si hay) en el exchange. Devuelve la lista de errores.
+
+        El stop-loss SIEMPRE se pone PRIMERO y por separado: aunque el take-profit falle, la
+        posición nunca queda sin protección. Con tp_maker=True el take-profit es una orden límite
+        post-only (maker); si no se puede, vuelve al take-profit a mercado.
+        """
+        errores = []
+        try:
+            self._orden_cierre(simbolo, lado, cantidad, "market", None,
+                               {"stopLossPrice": self._precio_ok(simbolo, stop)})
+        except Exception as e:  # noqa: BLE001
+            log.error("No se pudo poner el stop-loss en %s: %s", simbolo, e)
+            errores.append(f"stop-loss: {e}")
+        if tp is not None:
+            err = (self._tp_maker if self.tp_maker else self._tp_mercado)(simbolo, lado, cantidad, tp)
+            if err:
+                errores.append(err)
         return errores
 
     def cancelar_protecciones(self, simbolo: str):
@@ -226,9 +269,26 @@ class EjecutorBinance:
         """Ganancia/pérdida realizada de una operación (Binance la pone en info.realizedPnl)."""
         return float((t.get("info") or {}).get("realizedPnl", 0) or 0)
 
+    @staticmethod
+    def _fee_usdt(t: dict) -> float:
+        fee = t.get("fee") or {}
+        return float(fee.get("cost") or 0) if fee.get("currency") in (None, "USDT") else 0.0
+
+    def _medir_salida(self, cierres: list):
+        """Desglose de las ejecuciones de salida para medir el TP maker: cuántas fueron maker vs taker, la
+        comisión real cobrada en la salida y cuánto habría costado todo a taker (el ahorro). Solo medición."""
+        maker = sum(1 for t in cierres if (t.get("takerOrMaker") == "maker"))
+        nocional = sum(float(t["price"]) * float(t["amount"]) for t in cierres)
+        comision_salida = sum(self._fee_usdt(t) for t in cierres)
+        equiv_taker = nocional * self.comision  # lo que costaría esa misma salida 100% a taker
+        self.ultimo_desglose = {"fills": len(cierres), "fills_maker": maker, "fills_taker": len(cierres) - maker,
+                                "nocional": nocional, "comision_salida": comision_salida,
+                                "comision_taker_equiv": equiv_taker, "ahorro": equiv_taker - comision_salida}
+
     def resultado_cierre(self, simbolo: str, pos: dict, precio_estimado: Optional[float] = None) -> Tuple[float, float]:
         """Precio de salida y resultado en USDT, leídos de las operaciones reales del exchange."""
         self.cancelar_protecciones(simbolo)
+        self.ultimo_desglose = None
         desde = int(pos.get("abierta_ts", 0)) - 5_000
         for intento in range(3):
             try:
@@ -241,8 +301,9 @@ class EjecutorBinance:
                 cantidad = sum(float(t["amount"]) for t in cierres)
                 salida = sum(float(t["price"]) * float(t["amount"]) for t in cierres) / cantidad
                 realizado = sum(self._realizado_de_trade(t) for t in cierres)
-                comisiones = sum(float((t.get("fee") or {}).get("cost") or 0) for t in trades
-                                 if (t.get("fee") or {}).get("currency") in (None, "USDT"))
+                comisiones = sum(self._fee_usdt(t) for t in trades)
+                if self.tp_maker:
+                    self._medir_salida(cierres)
                 return salida, realizado - comisiones
             time.sleep(1 + intento)
         salida = float(precio_estimado or self.precio(simbolo))
