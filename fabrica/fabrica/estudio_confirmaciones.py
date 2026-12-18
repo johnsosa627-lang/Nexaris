@@ -206,6 +206,33 @@ def texto(cfg, estado_path: Optional[str] = None) -> str:
             L.append("  → Impacto chico: el portón de clima casi no mueve el resultado fuera de muestra.")
         for f in cl["por_titular"]:
             L.append(f"    {f['id']} {f['simbolo']}: climas {f['climas_malos']} → {f['bloq_ops']} ops / {f['bloq_r']:+.1f}R fuera de muestra")
+    # RESUMEN para el Telegram del Lab (líneas marcadas; el resto queda en el informe del laboratorio).
+    va = r["variantes"]
+    fa, f2, f1 = va["actual"]["fuera"], va["conf_2"]["fuera"], va["conf_1"]["fuera"]
+
+    def conviene(v):
+        return (v["operaciones"] > fa["operaciones"] and v["neto_pct"] >= fa["neto_pct"] - 0.3
+                and v["rompe_pct"] <= fa["rompe_pct"] + 0.5)
+
+    L.append("")
+    L.append(f"RESUMEN: FUERA de muestra — actual {fa['operaciones']}ops neto {fa['neto_pct']:+.1f}% rompe {fa['rompe_pct']:.0f}%")
+    L.append(f"RESUMEN: FUERA — conf_2 (disparador+1 filtro) {f2['operaciones']}ops neto {f2['neto_pct']:+.1f}% rompe {f2['rompe_pct']:.0f}%")
+    L.append(f"RESUMEN: FUERA — conf_1 (solo disparador) {f1['operaciones']}ops neto {f1['neto_pct']:+.1f}% rompe {f1['rompe_pct']:.0f}%")
+    if r["titulares_con_2_filtros"] == 0:
+        L.append("RESUMEN: ningún titular tiene 2+ filtros → 'dos señales' (conf_2) hoy no cambiaría nada")
+    else:
+        L.append(f"RESUMEN: veredicto conf_2 → {'CONVIENE relajar (más ops y neta no empeora, sin romper más)' if conviene(f2) else 'NO conviene (los filtros están sumando)'}")
+    L.append(f"RESUMEN: veredicto conf_1 → {'CONVIENE soltar filtros' if conviene(f1) else 'NO conviene soltar todos los filtros'}")
+    if cl is not None:
+        if cl["bloqueadas_r"] > 0.5:
+            vcl = f"deja pasar ganancia ({cl['bloqueadas_r']:+.1f}R) → mirar"
+        elif cl["bloqueadas_r"] < -0.5:
+            vcl = f"evita pérdidas ({cl['bloqueadas_r']:+.1f}R) → mantener"
+        else:
+            vcl = f"impacto chico ({cl['bloqueadas_r']:+.1f}R)"
+        L.append(f"RESUMEN: portón de clima fuera de muestra → {vcl}")
+    L.append("RESUMEN: (backtest fuera de muestra, no garantiza el futuro; la decisión la toma John)")
+
     L.append("")
     L.append("CÓMO LEERLO: relajar sirve SOLO si conf_2/conf_1 opera MÁS y la NETA FUERA de muestra no empeora")
     L.append("y el % que ROMPE fuera de muestra no sube. Si opera más pero la neta fuera cae o rompe más, los")
