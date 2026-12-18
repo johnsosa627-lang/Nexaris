@@ -319,18 +319,42 @@ def senales_crudas(ctx: Contexto, est: dict):
     return resultado[0], resultado[1]
 
 
+def _combinar_reglas(conds: list, confirmaciones) -> np.ndarray:
+    """Combina las condiciones ya evaluadas de UN lado en la señal de entrada.
+
+    Por defecto (confirmaciones vacío o que cubre todas las reglas) es el comportamiento de siempre:
+    TODAS las condiciones tienen que cumplirse (Y lógico). Con `confirmaciones=k` se exige el disparador
+    (regla 0, el evento de entrada, SIEMPRE obligatorio) MÁS al menos (k-1) de los filtros (reglas 1+).
+    Así `confirmaciones=2` = "dos señales fuertes": disparador + al menos un filtro que confirme, sin
+    exigir que coincidan todos. Solo cambia algo en estrategias con 2+ filtros; con 0-1 filtros es idéntico
+    al Y de siempre. Es OPCIONAL y apagado por defecto: ninguna estrategia lo trae salvo que se agregue a mano."""
+    n = len(conds[0])
+    filtros = conds[1:]
+    if not confirmaciones or int(confirmaciones) >= len(conds) or not filtros:
+        s = np.ones(n, dtype=bool)
+        for c in conds:
+            s &= c
+        return s
+    k = max(0, int(confirmaciones) - 1)  # cuántos filtros deben confirmar además del disparador
+    votos = np.zeros(n, dtype=int)
+    for c in filtros:
+        votos += np.asarray(c, dtype=int)
+    return np.asarray(conds[0], dtype=bool) & (votos >= k)
+
+
 def senales(ctx: Contexto, est: dict):
-    """Devuelve (entradas_long, entradas_short) como arrays booleanos."""
+    """Devuelve (entradas_long, entradas_short) como arrays booleanos.
+
+    Respeta `est["confirmaciones"]` si está (ver `_combinar_reglas`). Sin esa clave, es el Y de siempre."""
     n = len(ctx.velas)
+    conf = est.get("confirmaciones")
     resultado = []
     for lado, habilitado in ((1, est["lado"] in ("ambos", "long")), (-1, est["lado"] in ("ambos", "short"))):
         if not habilitado:
             resultado.append(np.zeros(n, dtype=bool))
             continue
-        s = np.ones(n, dtype=bool)
-        for cond in est["reglas"]:
-            s &= condicion(ctx, cond, lado)
-        resultado.append(s)
+        conds = [condicion(ctx, cond, lado) for cond in est["reglas"]]
+        resultado.append(_combinar_reglas(conds, conf))
     return resultado[0], resultado[1]
 
 
