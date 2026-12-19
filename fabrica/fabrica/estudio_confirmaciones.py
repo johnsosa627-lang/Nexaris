@@ -210,9 +210,16 @@ def texto(cfg, estado_path: Optional[str] = None) -> str:
     va = r["variantes"]
     fa, f2, f1 = va["actual"]["fuera"], va["conf_2"]["fuera"], va["conf_1"]["fuera"]
 
+    MIN_OPS_VEREDICTO = 20  # con menos operaciones fuera de muestra, no alcanza para un veredicto confiable
+
     def conviene(v):
         return (v["operaciones"] > fa["operaciones"] and v["neto_pct"] >= fa["neto_pct"] - 0.3
                 and v["rompe_pct"] <= fa["rompe_pct"] + 0.5)
+
+    def veredicto(v, si: str, no: str) -> str:
+        if fa["operaciones"] < MIN_OPS_VEREDICTO:
+            return f"pocos datos fuera de muestra ({fa['operaciones']} ops) para un veredicto confiable"
+        return si if conviene(v) else no
 
     L.append("")
     L.append(f"RESUMEN: FUERA de muestra — actual {fa['operaciones']}ops neto {fa['neto_pct']:+.1f}% rompe {fa['rompe_pct']:.0f}%")
@@ -221,8 +228,8 @@ def texto(cfg, estado_path: Optional[str] = None) -> str:
     if r["titulares_con_2_filtros"] == 0:
         L.append("RESUMEN: ningún titular tiene 2+ filtros → 'dos señales' (conf_2) hoy no cambiaría nada")
     else:
-        L.append(f"RESUMEN: veredicto conf_2 → {'CONVIENE relajar (más ops y neta no empeora, sin romper más)' if conviene(f2) else 'NO conviene (los filtros están sumando)'}")
-    L.append(f"RESUMEN: veredicto conf_1 → {'CONVIENE soltar filtros' if conviene(f1) else 'NO conviene soltar todos los filtros'}")
+        L.append(f"RESUMEN: veredicto conf_2 → {veredicto(f2, 'CONVIENE relajar (más ops y neta no empeora, sin romper más)', 'NO conviene (los filtros están sumando)')}")
+    L.append(f"RESUMEN: veredicto conf_1 → {veredicto(f1, 'CONVIENE soltar filtros', 'NO conviene soltar todos los filtros')}")
     if cl is not None:
         if cl["bloqueadas_r"] > 0.5:
             vcl = f"deja pasar ganancia ({cl['bloqueadas_r']:+.1f}R) → mirar"
