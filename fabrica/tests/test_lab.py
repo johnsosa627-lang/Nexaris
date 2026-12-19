@@ -119,3 +119,31 @@ def test_main_se_ejecuta_una_sola_vez():
     }
     exec(compile(bloque, lab.__file__, "exec"), ns)
     assert llamadas == [1]       # ni cero ni dos: exactamente una ejecución
+
+
+def test_estudio_confirmaciones_en_la_lista():
+    """El estudio de filtros/confirmaciones corre en el Lab por defecto (resultados automáticos por Telegram)."""
+    assert "fabrica.estudio_confirmaciones" in lab.ESTUDIOS_POR_DEFECTO
+
+
+def test_extraer_resumen():
+    salida = "bla\nRESUMEN: FUERA — conf_2 43ops neto +3.3%\n  RESUMEN: veredicto conf_2 → CONVIENE\notra linea"
+    res = lab.extraer_resumen(salida)
+    assert res == ["FUERA — conf_2 43ops neto +3.3%", "veredicto conf_2 → CONVIENE"]
+
+
+def test_informe_telegram_incluye_resumen():
+    """Las líneas RESUMEN de un estudio de diagnóstico llegan al Telegram, aunque no haya 'recomendaciones'."""
+    resultados = [{"estudio": "fabrica.estudio_confirmaciones", "ok": True,
+                   "salida": "titulo\nRESUMEN: FUERA — conf_2 43ops neto +3.3% rompe 0%\nRESUMEN: veredicto conf_2 → NO conviene"}]
+    txt = lab.informe_telegram("2026-12-18", resultados)
+    assert "estudio_confirmaciones (diagnóstico)" in txt
+    assert "conf_2 43ops" in txt and "veredicto conf_2" in txt
+
+
+def test_registrar_guarda_resumen(tmp_path):
+    resultados = [{"estudio": "fabrica.estudio_confirmaciones", "ok": True,
+                   "salida": "RESUMEN: veredicto conf_2 → NO conviene"}]
+    lab.registrar(str(tmp_path), "2026-12-18", resultados)
+    fila = json.loads(open(os.path.join(str(tmp_path), "experimentos.jsonl"), encoding="utf-8").read().strip())
+    assert fila["resumen"] == ["veredicto conf_2 → NO conviene"]

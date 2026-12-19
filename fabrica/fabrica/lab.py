@@ -33,7 +33,12 @@ PUEDE_OPERAR = False  # fijo: el laboratorio NUNCA opera.
 
 # Estudios (solo lectura) que corre cada semana, como módulos del paquete (viajan en la imagen Docker).
 # Se pueden cambiar con FABRICA_LAB_ESTUDIOS (coma).
-ESTUDIOS_POR_DEFECTO = ["fabrica.estudio_rentables", "fabrica.estudio_mejoras_rentabilidad"]
+ESTUDIOS_POR_DEFECTO = ["fabrica.estudio_rentables", "fabrica.estudio_mejoras_rentabilidad",
+                        "fabrica.estudio_confirmaciones"]
+
+# Un estudio puede marcar líneas de RESUMEN (números clave) para que lleguen al Telegram, aunque no sean
+# una "recomendación" (candidata que supera al equipo). Así los estudios de diagnóstico igual se ven.
+MARCA_RESUMEN = "RESUMEN:"
 
 TIEMPO_MAX_ESTUDIO = 1800  # segundos por estudio
 CLAVES_PELIGROSAS = ("BINANCE_API_KEY", "BINANCE_API_SECRET", "BYBIT_API_KEY", "BYBIT_API_SECRET")
@@ -94,6 +99,16 @@ def extraer_recomendaciones(salida: str) -> list:
     return recos
 
 
+def extraer_resumen(salida: str) -> list:
+    """Líneas de resumen que el estudio marcó con MARCA_RESUMEN, para mostrarlas en el Telegram (sin la marca)."""
+    out = []
+    for linea in salida.splitlines():
+        s = linea.strip()
+        if s.startswith(MARCA_RESUMEN):
+            out.append(s[len(MARCA_RESUMEN):].strip())
+    return out
+
+
 def _baseline(salida: str) -> str:
     """Busca la línea de referencia del equipo actual, si el estudio la imprimió."""
     lineas = salida.splitlines()
@@ -111,6 +126,7 @@ def registrar(lab: str, fecha: str, resultados: list) -> str:
             f.write(json.dumps({
                 "fecha": fecha, "estudio": r["estudio"], "ok": r["ok"],
                 "recomendaciones": extraer_recomendaciones(r["salida"]),
+                "resumen": extraer_resumen(r["salida"]),
                 "baseline": _baseline(r["salida"]),
             }, ensure_ascii=False) + "\n")
     informe = os.path.join(lab, f"informe_{fecha}.txt")
@@ -127,6 +143,11 @@ def informe_telegram(fecha: str, resultados: list) -> str:
          f"Estudios corridos: {sum(1 for r in resultados if r['ok'])}/{len(resultados)} (solo lectura)."]
     if base:
         L.append(f"Equipo actual (fuera de muestra): {base}")
+    for r in resultados:
+        res = extraer_resumen(r["salida"])
+        if res:
+            L.append(f"\n📊 {r['estudio'].split('.')[-1]} (diagnóstico):")
+            L.extend(f"  {x}" for x in res[:8])
     if recos:
         L.append(f"\n✅ Candidatas que SUPERAN y suman al equipo ({len(recos)}):")
         L.extend(f"  • {r}" for r in recos[:10])
