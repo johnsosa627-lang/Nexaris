@@ -36,8 +36,11 @@ PUEDE_OPERAR = False  # fijo: el laboratorio NUNCA opera.
 ESTUDIOS_POR_DEFECTO = ["fabrica.estudio_rentables", "fabrica.estudio_mejoras_rentabilidad",
                         "fabrica.estudio_deslizamiento"]
 
+# Un estudio puede marcar líneas de RESUMEN (números clave) para que lleguen al Telegram, aunque no sean
+# una "recomendación" (candidata que supera al equipo). Así los estudios de diagnóstico igual se ven.
+MARCA_RESUMEN = "RESUMEN:"
+
 TIEMPO_MAX_ESTUDIO = 1800  # segundos por estudio
-MARCA_RESUMEN = "RESUMEN:"  # líneas que un estudio de diagnóstico marca para que aparezcan en el Telegram
 CLAVES_PELIGROSAS = ("BINANCE_API_KEY", "BINANCE_API_SECRET", "BYBIT_API_KEY", "BYBIT_API_SECRET")
 
 
@@ -97,8 +100,7 @@ def extraer_recomendaciones(salida: str) -> list:
 
 
 def extraer_resumen(salida: str) -> list:
-    """Líneas de DIAGNÓSTICO que un estudio marca con 'RESUMEN:' (no son recomendaciones de cambiar nada,
-    sino números para mirar; por ejemplo el estudio de deslizamiento). Se muestran tal cual, sin el prefijo."""
+    """Líneas de resumen que el estudio marcó con MARCA_RESUMEN, para mostrarlas en el Telegram (sin la marca)."""
     out = []
     for linea in salida.splitlines():
         s = linea.strip()
@@ -141,19 +143,17 @@ def informe_telegram(fecha: str, resultados: list) -> str:
          f"Estudios corridos: {sum(1 for r in resultados if r['ok'])}/{len(resultados)} (solo lectura)."]
     if base:
         L.append(f"Equipo actual (fuera de muestra): {base}")
+    for r in resultados:
+        res = extraer_resumen(r["salida"])
+        if res:
+            L.append(f"\n📊 {r['estudio'].split('.')[-1]} (diagnóstico):")
+            L.extend(f"  {x}" for x in res[:8])
     if recos:
         L.append(f"\n✅ Candidatas que SUPERAN y suman al equipo ({len(recos)}):")
         L.extend(f"  • {r}" for r in recos[:10])
         L.append("\nSon candidatas comprobadas en backtest. Antes de tocar nada: revisión y decisión de John.")
     else:
         L.append("\nNinguna mejora robusta esta semana: el equipo actual sigue siendo lo mejor. No se recomienda cambiar nada.")
-    # Diagnósticos (no son recomendaciones de cambio: son números para mirar, p. ej. el deslizamiento real).
-    for r in resultados:
-        resumen = extraer_resumen(r["salida"])
-        if resumen:
-            nombre = r["estudio"].split(".")[-1].replace("estudio_", "")
-            L.append(f"\n📊 {nombre} (diagnóstico, no toca nada):")
-            L.extend(f"  • {s}" for s in resumen[:8])
     problemas = [r["estudio"] for r in resultados if not r["ok"]]
     if problemas:
         L.append(f"\n⚠️ Estudios con problemas: {', '.join(problemas)}")

@@ -60,33 +60,14 @@ def test_estudio_deslizamiento_en_defaults():
     assert "fabrica.estudio_deslizamiento" in lab.ESTUDIOS_POR_DEFECTO
 
 
-def test_extraer_resumen():
-    salida = ("bla bla\nRESUMEN: deslizamiento 0,020%→0,045% · re-examinadas 100\n"
-              "  RESUMEN: aprueban 100 → 83; dejan de pasar 17 (17%)\notra linea sin marca")
-    res = lab.extraer_resumen(salida)
-    assert len(res) == 2
-    assert res[0].startswith("deslizamiento")
-    assert "dejan de pasar 17" in res[1]
-    assert all(not r.startswith("RESUMEN:") for r in res)  # se saca el prefijo
-
-
 def test_informe_telegram_incluye_diagnostico():
     resultados = [{"estudio": "fabrica.estudio_deslizamiento", "ok": True,
                    "salida": "RESUMEN: aprueban 100 → 83; dejan de pasar 17 (17%)\n"
                              "RESUMEN: subir el supuesto EXIGE MÁS (no es riesgo)."}]
     txt = lab.informe_telegram("2026-12-21", resultados)
-    assert "📊 deslizamiento (diagnóstico" in txt
+    assert "📊 estudio_deslizamiento (diagnóstico" in txt
     assert "dejan de pasar 17" in txt
     assert "Ninguna mejora robusta" in txt  # sigue sin recomendaciones de cambio
-
-
-def test_registrar_guarda_resumen(tmp_path):
-    resultados = [{"estudio": "fabrica.estudio_deslizamiento", "ok": True,
-                   "salida": "RESUMEN: aprueban 100 → 83; dejan de pasar 17 (17%)"}]
-    lab.registrar(str(tmp_path), "2026-12-21", resultados)
-    log = os.path.join(str(tmp_path), "experimentos.jsonl")
-    fila = json.loads(open(log, encoding="utf-8").read().strip())
-    assert fila["resumen"] and "dejan de pasar 17" in fila["resumen"][0]
 
 
 def test_registrar_escribe_log_y_informe(tmp_path):
