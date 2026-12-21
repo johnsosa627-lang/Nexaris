@@ -33,9 +33,11 @@ PUEDE_OPERAR = False  # fijo: el laboratorio NUNCA opera.
 
 # Estudios (solo lectura) que corre cada semana, como módulos del paquete (viajan en la imagen Docker).
 # Se pueden cambiar con FABRICA_LAB_ESTUDIOS (coma).
-ESTUDIOS_POR_DEFECTO = ["fabrica.estudio_rentables", "fabrica.estudio_mejoras_rentabilidad"]
+ESTUDIOS_POR_DEFECTO = ["fabrica.estudio_rentables", "fabrica.estudio_mejoras_rentabilidad",
+                        "fabrica.estudio_deslizamiento"]
 
 TIEMPO_MAX_ESTUDIO = 1800  # segundos por estudio
+MARCA_RESUMEN = "RESUMEN:"  # líneas que un estudio de diagnóstico marca para que aparezcan en el Telegram
 CLAVES_PELIGROSAS = ("BINANCE_API_KEY", "BINANCE_API_SECRET", "BYBIT_API_KEY", "BYBIT_API_SECRET")
 
 
@@ -94,6 +96,17 @@ def extraer_recomendaciones(salida: str) -> list:
     return recos
 
 
+def extraer_resumen(salida: str) -> list:
+    """Líneas de DIAGNÓSTICO que un estudio marca con 'RESUMEN:' (no son recomendaciones de cambiar nada,
+    sino números para mirar; por ejemplo el estudio de deslizamiento). Se muestran tal cual, sin el prefijo."""
+    out = []
+    for linea in salida.splitlines():
+        s = linea.strip()
+        if s.startswith(MARCA_RESUMEN):
+            out.append(s[len(MARCA_RESUMEN):].strip())
+    return out
+
+
 def _baseline(salida: str) -> str:
     """Busca la línea de referencia del equipo actual, si el estudio la imprimió."""
     lineas = salida.splitlines()
@@ -111,6 +124,7 @@ def registrar(lab: str, fecha: str, resultados: list) -> str:
             f.write(json.dumps({
                 "fecha": fecha, "estudio": r["estudio"], "ok": r["ok"],
                 "recomendaciones": extraer_recomendaciones(r["salida"]),
+                "resumen": extraer_resumen(r["salida"]),
                 "baseline": _baseline(r["salida"]),
             }, ensure_ascii=False) + "\n")
     informe = os.path.join(lab, f"informe_{fecha}.txt")
@@ -133,6 +147,13 @@ def informe_telegram(fecha: str, resultados: list) -> str:
         L.append("\nSon candidatas comprobadas en backtest. Antes de tocar nada: revisión y decisión de John.")
     else:
         L.append("\nNinguna mejora robusta esta semana: el equipo actual sigue siendo lo mejor. No se recomienda cambiar nada.")
+    # Diagnósticos (no son recomendaciones de cambio: son números para mirar, p. ej. el deslizamiento real).
+    for r in resultados:
+        resumen = extraer_resumen(r["salida"])
+        if resumen:
+            nombre = r["estudio"].split(".")[-1].replace("estudio_", "")
+            L.append(f"\n📊 {nombre} (diagnóstico, no toca nada):")
+            L.extend(f"  • {s}" for s in resumen[:8])
     problemas = [r["estudio"] for r in resultados if not r["ok"]]
     if problemas:
         L.append(f"\n⚠️ Estudios con problemas: {', '.join(problemas)}")
