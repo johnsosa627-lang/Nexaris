@@ -53,7 +53,7 @@ class Salidas:
 @dataclass(frozen=True)
 class Costos:
     comision_pct: float = 0.05
-    slippage_pct: float = 0.02
+    slippage_pct: float = 0.045   # igual que config.yaml (medido en la demo de Binance, dic/2026; antes 0,02)
     usar_funding: bool = True
     # Extra en los stops: cuando el precio atraviesa el stop, la orden a mercado se llena algo peor
     slippage_stop_pct: float = 0.03

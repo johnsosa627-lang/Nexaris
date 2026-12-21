@@ -26,8 +26,9 @@ y las que ganaron por suerte, y pone a operar solo las mejores (primero con plat
 **Motor de pruebas** (`fabrica/motor.py`)
 - Simula una estrategia vela por vela, sin mirar el futuro: decide al cierre de una vela y entra
   en la apertura de la siguiente.
-- Siempre cobra **comisión** (0,05% por lado), **slippage** (0,02% por lado, más 0,03% extra en los
-  stops, que se llenan peor) y **funding** real.
+- Siempre cobra **comisión** (0,05% por lado), **slippage** (0,045% por lado, más 0,03% extra en los
+  stops, que se llenan peor) y **funding** real. El 0,045% es lo medido en la demo de Binance (dic/2026);
+  antes se suponía 0,02%. Subirlo exige más a las estrategias, no cambia el riesgo.
 - Toda operación tiene stop-loss; si no lo tiene, el motor se niega a correr.
 - Si en una vela se tocan el stop y el take-profit, cuenta como pérdida (lo más prudente).
 - Si el precio "salta" por encima del stop, cobra el precio real del salto, no el del stop.
