@@ -119,3 +119,26 @@ def test_main_se_ejecuta_una_sola_vez():
     }
     exec(compile(bloque, lab.__file__, "exec"), ns)
     assert llamadas == [1]       # ni cero ni dos: exactamente una ejecución
+
+
+def test_estudio_integrar_candidata_en_defaults():
+    assert "fabrica.estudio_integrar_candidata" in lab.ESTUDIOS_POR_DEFECTO
+
+
+def test_extraer_resumen_integrar_saca_marca():
+    salida = "titulo\nRESUMEN: equipo actual aprueba 70%\nRESUMEN:   · saca ETH: aprueba 72%\nnada"
+    res = lab.extraer_resumen(salida)
+    assert res == ["equipo actual aprueba 70%", "· saca ETH: aprueba 72%"]
+
+
+def test_informe_telegram_incluye_resumen_integrar():
+    resultados = [{"estudio": "fabrica.estudio_integrar_candidata", "ok": True,
+                   "salida": ("x\nRESUMEN: EQUIPO ACTUAL (8 titulares): aprueba 70%\n"
+                              "RESUMEN:   · saca ETH: aprueba 72% (+2.0)\n"
+                              "RESUMEN: Se mantienen 8 titulares · riesgo 0.30% · exposición máxima 3%. "
+                              "Recomendación: NO TOCAR")}]
+    txt = lab.informe_telegram("2026-12-21", resultados)
+    assert "diagnóstico" in txt
+    assert "estudio_integrar_candidata" in txt
+    assert "saca ETH" in txt
+    assert "exposición máxima 3%" in txt
