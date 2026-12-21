@@ -84,9 +84,10 @@ def _candidata(ev_is, est):
 
 
 def test_estrategia_con_ventaja_real_pasa_todo():
-    v = serie_mercado(16000, 11, 0.25)
-    otros = [(f"M{i}", Evaluador(serie_mercado(8000, 20 + i, 0.25), None, Costos())) for i in range(3)]
-    vecino = [("4h", Evaluador(serie_mercado(4000, 30, 0.25), None, Costos()))]
+    # tendencia clara (phi 0,30) para que una estrategia realmente buena pase con costos realistas (slippage 0,045%)
+    v = serie_mercado(16000, 11, 0.30)
+    otros = [(f"M{i}", Evaluador(serie_mercado(8000, 20 + i, 0.30), None, Costos())) for i in range(3)]
+    vecino = [("4h", Evaluador(serie_mercado(4000, 30, 0.30), None, Costos()))]
     combo = _combo(v, otros, vecino, suerte=1.0)
     cand = _candidata(Evaluador(v.iloc[:11200], None, Costos()), TENDENCIA)
     pasos = F.aplicar_filtros(cand, combo, CFG, np.random.default_rng(0))

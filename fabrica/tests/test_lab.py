@@ -56,6 +56,20 @@ def test_extraer_recomendaciones():
     assert not any("AZAR" in r for r in recos)
 
 
+def test_estudio_deslizamiento_en_defaults():
+    assert "fabrica.estudio_deslizamiento" in lab.ESTUDIOS_POR_DEFECTO
+
+
+def test_informe_telegram_incluye_diagnostico():
+    resultados = [{"estudio": "fabrica.estudio_deslizamiento", "ok": True,
+                   "salida": "RESUMEN: aprueban 100 → 83; dejan de pasar 17 (17%)\n"
+                             "RESUMEN: subir el supuesto EXIGE MÁS (no es riesgo)."}]
+    txt = lab.informe_telegram("2026-12-21", resultados)
+    assert "📊 estudio_deslizamiento (diagnóstico" in txt
+    assert "dejan de pasar 17" in txt
+    assert "Ninguna mejora robusta" in txt  # sigue sin recomendaciones de cambio
+
+
 def test_registrar_escribe_log_y_informe(tmp_path):
     resultados = [{"estudio": "estudio_rentables.py", "ok": True,
                    "salida": "━━━ EQUIPO ACTUAL ━━━\n  neto +82.5% · PF 1.32\n[COMPROBADO+SUMA] x : +5%"}]

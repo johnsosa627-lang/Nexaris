@@ -19,8 +19,10 @@ datos:
 costos:
   # Comisión por lado en % (Binance Futures taker = 0,05%)
   comision_pct: 0.05
-  # Deslizamiento (slippage) por lado en %: diferencia entre el precio esperado y el real
-  slippage_pct: 0.02
+  # Deslizamiento (slippage) por lado en %: diferencia entre el precio esperado y el real.
+  # 0,045 = lo MEDIDO en la demo de Binance (38 entradas: +0,044% real vs 0,020% supuesto, dic/2026).
+  # Subirlo hace que la fábrica EXIJA MÁS (menos estrategias pasan con costos optimistas). No es riesgo.
+  slippage_pct: 0.045
   # Slippage extra en los stops: al atravesar el stop, la orden a mercado se llena algo peor
   slippage_stop_pct: 0.03
   # Cobrar/pagar funding cada 8 horas según la historia real
