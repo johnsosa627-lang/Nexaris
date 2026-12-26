@@ -119,3 +119,33 @@ def test_main_se_ejecuta_una_sola_vez():
     }
     exec(compile(bloque, lab.__file__, "exec"), ns)
     assert llamadas == [1]       # ni cero ni dos: exactamente una ejecución
+
+
+def test_estudio_decidido_en_defaults():
+    assert "fabrica.estudio_decidido" in lab.ESTUDIOS_POR_DEFECTO
+
+
+def test_extraer_resumen_decidido_saca_marca():
+    salida = "titulo\nRESUMEN: equipo actual neto +2%\nRESUMEN: [POSIBLE] relajar clima: Δneto +0.5%\nnada"
+    res = lab.extraer_resumen(salida)
+    assert res == ["equipo actual neto +2%", "[POSIBLE] relajar clima: Δneto +0.5%"]
+
+
+def test_informe_telegram_incluye_resumen_decidido():
+    resultados = [{"estudio": "fabrica.estudio_decidido", "ok": True,
+                   "salida": ("x\nRESUMEN: EQUIPO ACTUAL (fuera de muestra): neto +2%\n"
+                              "RESUMEN: filtro climático: bloquea 1 fuente(s) rentables\n"
+                              "RESUMEN: Se mantienen 8 titulares · riesgo 0.30% · exposición máx 3%. "
+                              "Recomendación: NO tocar (ya está bien)")}]
+    txt = lab.informe_telegram("2026-12-23", resultados)
+    assert "diagnóstico" in txt
+    assert "estudio_decidido" in txt
+    assert "filtro climático" in txt
+    assert "exposición máx 3%" in txt
+
+
+def test_todos_los_estudios_en_defaults():
+    for modulo in ("fabrica.estudio_decidido", "fabrica.estudio_integrar_candidata",
+                   "fabrica.estudio_deslizamiento", "fabrica.estudio_confirmaciones",
+                   "fabrica.estudio_rentables", "fabrica.estudio_mejoras_rentabilidad"):
+        assert modulo in lab.ESTUDIOS_POR_DEFECTO
