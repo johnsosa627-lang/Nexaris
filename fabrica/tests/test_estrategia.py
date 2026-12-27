@@ -287,3 +287,76 @@ def test_sin_mirar_el_futuro_piezas_de_traders():
               {"tipo": "barra_interior"}, {"tipo": "cruce_vwap"}):
         assert (E.condicion(corto, c, 1) == E.condicion(largo, c, 1)[:800]).all()
         assert (E.condicion(corto, c, -1) == E.condicion(largo, c, -1)[:800]).all()
+
+
+# ------------------------------------------------------------------ entradas con "dos señales fuertes"
+def _est_dos_filtros(lado="long"):
+    """Disparador (cruce de medias) + 2 filtros (tendencia y RSI). Entradas conocidas para probar la combinación."""
+    return {"lado": lado, "reglas": [
+        {"tipo": "cruce_medias", "media": "ema", "rapida": 5, "lenta": 20},
+        {"tipo": "tendencia", "media": "sma", "n": 50},
+        {"tipo": "rsi_filtro", "n": 14, "op": ">", "nivel": 50},
+    ], "salidas": {"stop_tipo": "atr", "stop": 2.0, "tp_tipo": "atr", "tp": 4.0, "trailing": 0.0, "max_velas": 0}}
+
+
+def test_combinar_reglas_y_logico_por_defecto():
+    """Sin 'confirmaciones' (o cubriendo todas): Y lógico de siempre (disparador y todos los filtros)."""
+    rng = np.random.default_rng(3)
+    ctx = E.Contexto(velas_aleatorias(600))
+    est = _est_dos_filtros("long")
+    base, _ = E.senales(ctx, est)
+    # 3 reglas -> confirmaciones>=3 es idéntico al Y; None también
+    assert np.array_equal(base, E.senales(ctx, {**est, "confirmaciones": 3})[0])
+    assert np.array_equal(base, E.senales(ctx, {**est, "confirmaciones": None})[0])
+    # el Y es el disparador AND filtro1 AND filtro2
+    conds = [E.condicion(ctx, c, 1) for c in est["reglas"]]
+    assert np.array_equal(base, conds[0] & conds[1] & conds[2])
+
+
+def test_confirmaciones_2_es_disparador_mas_un_filtro():
+    """conf_2: disparador obligatorio + AL MENOS 1 de los 2 filtros. Más laxo que el Y, más estricto que el disparador solo."""
+    ctx = E.Contexto(velas_aleatorias(600))
+    est = _est_dos_filtros("long")
+    conds = [E.condicion(ctx, c, 1) for c in est["reglas"]]
+    disp, f1, f2 = conds
+    esperado = disp & (f1 | f2)
+    got, _ = E.senales(ctx, {**est, "confirmaciones": 2})
+    assert np.array_equal(got, esperado)
+    # relaja: dispara al menos tan seguido como el Y, y nunca sin el disparador
+    base, _ = E.senales(ctx, est)
+    assert got.sum() >= base.sum()
+    assert np.array_equal(got & ~disp, np.zeros_like(got))
+
+
+def test_confirmaciones_1_es_solo_el_disparador():
+    """conf_1: entra con el disparador solo, sin exigir filtros."""
+    ctx = E.Contexto(velas_aleatorias(600))
+    est = _est_dos_filtros("long")
+    disp = E.condicion(ctx, est["reglas"][0], 1)
+    got, _ = E.senales(ctx, {**est, "confirmaciones": 1})
+    assert np.array_equal(got, disp)
+
+
+def test_confirmaciones_no_cambia_con_pocos_filtros():
+    """Con 1 filtro, 'dos confirmaciones' (disparador + 1 filtro) ya es el Y de siempre: conf_2 no cambia nada.
+    conf_1 (solo el disparador) sí suelta el único filtro, que es justo lo que significa."""
+    ctx = E.Contexto(velas_aleatorias(500))
+    un_filtro = {"lado": "long", "reglas": [
+        {"tipo": "ruptura_donchian", "n": 20},
+        {"tipo": "tendencia", "media": "sma", "n": 50}],
+        "salidas": {"stop_tipo": "atr", "stop": 2.0, "tp_tipo": "atr", "tp": 4.0, "trailing": 0.0, "max_velas": 0}}
+    base, _ = E.senales(ctx, un_filtro)
+    for conf in (2, 3):  # con 1 filtro, 2+ confirmaciones = el Y de siempre
+        assert np.array_equal(base, E.senales(ctx, {**un_filtro, "confirmaciones": conf})[0])
+    # conf_1 = solo el disparador (suelta el filtro): dispara al menos tan seguido
+    solo_disp, _ = E.senales(ctx, {**un_filtro, "confirmaciones": 1})
+    assert np.array_equal(solo_disp, E.condicion(ctx, un_filtro["reglas"][0], 1))
+    assert solo_disp.sum() >= base.sum()
+
+
+def test_confirmaciones_respeta_el_lado_deshabilitado():
+    """Relajar no inventa señales del lado que la estrategia no opera."""
+    ctx = E.Contexto(velas_aleatorias(500))
+    est = _est_dos_filtros("long")
+    _, corto = E.senales(ctx, {**est, "confirmaciones": 1})
+    assert not corto.any()
