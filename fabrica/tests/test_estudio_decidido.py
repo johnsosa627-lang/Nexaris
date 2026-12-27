@@ -91,3 +91,41 @@ def test_juntar_concatena_y_conserva_columnas():
     j = ED._juntar([a, b])
     assert len(j) == 5 and "clima" in j.columns
     assert len(ED._juntar([None, _serie(0, 1.0)])) == 0
+
+
+def test_filtros_sacables_lista_todas_las_confirmaciones():
+    est = {"reglas": [{"tipo": "cruce_medias"}, {"tipo": "adx_filtro"},
+                      {"tipo": "volumen_filtro"}, {"tipo": "rsi_filtro"}]}
+    assert ED._filtros_sacables(est) == [1, 2, 3]
+    # solo disparador → ninguno
+    assert ED._filtros_sacables({"reglas": [{"tipo": "ruptura_donchian"}]}) == []
+
+
+def test_sin_filtro_en_saca_el_indicado_y_conserva_el_resto():
+    est = {"lado": "long",
+           "reglas": [{"tipo": "cruce_medias"}, {"tipo": "adx_filtro"}, {"tipo": "volumen_filtro"}]}
+    r = ED._sin_filtro_en(est, 2)
+    assert [c["tipo"] for c in r["reglas"]] == ["cruce_medias", "adx_filtro"]
+    assert len(est["reglas"]) == 3  # original intacto
+
+
+def test_tabla_filtros_cuenta_bloqueadas_rentables_y_perdedoras(monkeypatch):
+    # Dos titulares: base con pocas entradas; al sacar un filtro aparecen entradas nuevas (las bloqueadas).
+    base = _serie(25, 0.1, offset=0)
+    base["clima"] = "alcista"
+    # variante: base + 6 entradas nuevas (ts distintos), 4 rentables y 2 perdedoras
+    nuevas = pd.DataFrame({"entrada_ts": [(900 + i) * DIA for i in range(6)],
+                           "salida_ts": [(900 + i) * DIA + 1000 for i in range(6)],
+                           "r": [1.0, 1.0, 1.0, 1.0, -1.0, -1.0], "velas": [5] * 6,
+                           "motivo": ["tp"] * 6, "clima": ["alcista"] * 6})
+    variante = pd.concat([base, nuevas], ignore_index=True)
+    recs = [{"id": "t0", "simbolo": "BTC/USDT", "ops": base, "bloq": set(),
+             "ops_relax": variante, "bloq_relax": set(), "filtro_quitado": "adx_filtro",
+             "variantes": {"adx_filtro": (variante, set())}}]
+    monkeypatch.setattr(ED, "_reconstruir", lambda cfg, cs, p: recs)
+    monkeypatch.setattr(ED, "_clima_serie", lambda cfg: None)
+    r = ED.correr(_cfg())
+    fila = next(d for d in r["tabla_filtros"] if d["filtro"] == "adx_filtro")
+    assert fila["bloquea"] == 6
+    assert fila["rentables"] == 4 and fila["perdedoras"] == 2
+    assert fila["r_neto"] == 2.0  # 4*1 - 2*1

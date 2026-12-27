@@ -11,8 +11,9 @@ freno diario. Solo se tocan (en el estudio, no en vivo) dos palancas que NO son 
 
   Palanca A — FILTRO CLIMÁTICO: hoy un titular no entra en el clima donde en sus pruebas perdía (R≤0 con
      ≥min_ops_pruebas). Se mide: ¿esas entradas bloqueadas habrían sido rentables fuera de muestra?
-  Palanca B — CONFIRMACIÓN DE ENTRADA: cada estrategia usa 1 disparador + filtros de confirmación. Se mide
-     qué pasa al SACAR un filtro de confirmación (más entradas): ¿mejora el neto sin bajar la calidad?
+  Palanca B — CONFIRMACIÓN DE ENTRADA: cada estrategia usa 1 disparador + filtros de confirmación. Se mide,
+     FILTRO POR FILTRO, cuántas entradas frena cada uno y de ésas cuántas serían rentables y cuántas perdedoras
+     (fuera de muestra, con costos), y qué pasa con el neto al sacar un filtro: ¿mejora sin bajar la calidad?
 
 Todo fuera de muestra, con costos reales (comisión+slippage+funding), tope 3% y freno diario aplicados.
 Se exige robustez: una mejora cuenta como COMPROBADA solo si ayuda en las DOS mitades del período reservado.
@@ -84,6 +85,19 @@ def _sin_un_filtro(est):
     return {**est, "reglas": reglas}, quitado
 
 
+def _filtros_sacables(est) -> list:
+    """Índices de TODOS los filtros de confirmación que se pueden sacar (reglas >0 cuyo tipo es un filtro).
+    La regla 0 (disparador) nunca se toca."""
+    return [i for i, c in enumerate(est.get("reglas", []))
+            if i >= 1 and c.get("tipo") in FILTROS_CONFIRMACION]
+
+
+def _sin_filtro_en(est, i: int):
+    """Estrategia sin el filtro de confirmación del índice i (para medir qué bloquea ese filtro en concreto)."""
+    reglas = [c for j, c in enumerate(est["reglas"]) if j != i]
+    return {**est, "reglas": reglas}
+
+
 def _climas_bloqueados(por_clima: dict, min_ops: int) -> set:
     """Climas donde la estrategia perdía en sus pruebas (R≤0 con ≥min_ops): el filtro climático la frena ahí.
     Réplica de la rama 'pruebas' de liga.no_gana_en_este_clima."""
@@ -142,16 +156,26 @@ def _reconstruir(cfg, clima_serie, p):
         if ops is None or len(ops) == 0:
             continue
         rec = {"id": b.get("id"), "simbolo": b.get("simbolo"), "ops": ops, "bloq": bloq,
-               "ops_relax": None, "bloq_relax": set(), "filtro_quitado": None}
-        est_relax, quitado = _sin_un_filtro(est)
-        if est_relax is not None:
+               "ops_relax": None, "bloq_relax": set(), "filtro_quitado": None, "variantes": {}}
+        # Una variante por CADA filtro de confirmación sacable: así se mide qué bloquea cada filtro por separado.
+        for i in _filtros_sacables(est):
+            tipo = est["reglas"][i].get("tipo")
+            if tipo in rec["variantes"]:
+                continue
             try:
-                ops_r, bloq_r = _variante(ev, est_relax, clima_serie, p["min_ops_pruebas"])
-                if ops_r is not None and len(ops_r):
-                    rec.update(ops_relax=ops_r, bloq_relax=bloq_r,
-                               filtro_quitado=quitado.get("tipo"))
+                ops_i, bloq_i = _variante(ev, _sin_filtro_en(est, i), clima_serie, p["min_ops_pruebas"])
             except Exception as e:  # noqa: BLE001
-                print(f"  ✗ titular {b.get('id')} (relajado): {e}")
+                print(f"  ✗ titular {b.get('id')} (sin {tipo}): {e}")
+                continue
+            if ops_i is not None and len(ops_i):
+                rec["variantes"][tipo] = (ops_i, bloq_i)
+        # Para la comparativa de escenarios se usa la primera confirmación sacable (comportamiento de siempre).
+        primer = _filtros_sacables(est)
+        if primer:
+            tipo0 = est["reglas"][primer[0]].get("tipo")
+            if tipo0 in rec["variantes"]:
+                ops_r, bloq_r = rec["variantes"][tipo0]
+                rec.update(ops_relax=ops_r, bloq_relax=bloq_r, filtro_quitado=tipo0)
         out.append(rec)
     return out
 
@@ -244,10 +268,46 @@ def correr(cfg) -> dict:
         rr = bloq_ops["r"].to_numpy(dtype=float)
         clima_diag.append({"id": r["id"], "simbolo": r["simbolo"], "climas": sorted(r["bloq"]),
                            "ops": int(len(rr)), "gana_pct": float(100 * (rr > 0).mean()),
+                           "rentables": int((rr > 0).sum()), "perdedoras": int((rr <= 0).sum()),
                            "r_neto": float(rr.sum()), "r_prom": float(rr.mean())})
     # ¿Cuánta oportunidad rentable se bloquea en total? (suma de climas bloqueados con R neto > 0)
     bloq_rentable = [d for d in clima_diag if d["r_neto"] > 0]
     r_neto_bloqueado = sum(d["r_neto"] for d in clima_diag)
+
+    # ---- QUÉ BLOQUEA CADA FILTRO (a nivel de entrada, fuera de muestra, con costos) ----
+    # Para cada filtro de confirmación: entradas que aparecen al sacarlo y NO estaban con el equipo actual
+    # (= las que ese filtro estaba bloqueando), y de ésas cuántas serían rentables y cuántas perdedoras.
+    por_filtro = {}
+    for r in recs:
+        base_oos_ops = _oos(r["ops"], corte)
+        base_ts = set(base_oos_ops["entrada_ts"].tolist()) if base_oos_ops is not None and len(base_oos_ops) else set()
+        for tipo, (ops_i, _b) in (r.get("variantes") or {}).items():
+            oos_i = _oos(ops_i, corte)
+            if oos_i is None or len(oos_i) == 0:
+                continue
+            bloq_ops = oos_i[~oos_i["entrada_ts"].isin(base_ts)]
+            if len(bloq_ops) == 0:
+                continue
+            rr = bloq_ops["r"].to_numpy(dtype=float)
+            agg = por_filtro.setdefault(tipo, {"filtro": tipo, "bloquea": 0, "rentables": 0,
+                                               "perdedoras": 0, "r_neto": 0.0, "titulares": 0})
+            agg["bloquea"] += int(len(rr))
+            agg["rentables"] += int((rr > 0).sum())
+            agg["perdedoras"] += int((rr <= 0).sum())
+            agg["r_neto"] += float(rr.sum())
+            agg["titulares"] += 1
+    # Tabla unificada: el filtro climático como una fila más, junto a las confirmaciones.
+    tabla_filtros = []
+    if p["clima_activo"]:
+        c_bloquea = sum(d["ops"] for d in clima_diag)
+        if c_bloquea:
+            tabla_filtros.append({"filtro": "filtro climático",
+                                  "bloquea": c_bloquea,
+                                  "rentables": sum(d["rentables"] for d in clima_diag),
+                                  "perdedoras": sum(d["perdedoras"] for d in clima_diag),
+                                  "r_neto": float(r_neto_bloqueado),
+                                  "titulares": len(clima_diag)})
+    tabla_filtros += sorted(por_filtro.values(), key=lambda d: d["r_neto"], reverse=True)
 
     # ---- Diagnóstico de confirmación: cuántas entradas extra y su calidad ----
     confirm_diag = []
@@ -269,6 +329,7 @@ def correr(cfg) -> dict:
         "clima_diag": sorted(clima_diag, key=lambda d: d["r_neto"], reverse=True),
         "clima_bloquea_rentable": len(bloq_rentable),
         "clima_r_neto_bloqueado": r_neto_bloqueado,
+        "tabla_filtros": tabla_filtros,
         "confirm_diag": [d for d in confirm_diag if d["ops_extra"] != 0],
         "rechaza_tope": int(rechaza_tope),
     }
@@ -299,6 +360,20 @@ def texto(cfg) -> str:
                 f"exposición máx {ctr['exp_max_pct']:.0f}% · stops y freno diario intactos.")
     L = ["🧭 ¿NEXARIS MÁS DECIDIDO? — captar más operaciones RENTABLES sin bajar la guardia (solo lectura)",
          confirma, "", f"EQUIPO ACTUAL (fuera de muestra): {_linea_m(r['base'])}", ""]
+
+    # Tabla: qué bloquea CADA filtro y cuántas de esas entradas eran rentables / perdedoras (fuera de muestra)
+    L.append("━━━ ¿QUÉ BLOQUEA CADA FILTRO? (entradas frenadas, fuera de muestra, con costos) ━━━")
+    tf = r.get("tabla_filtros") or []
+    if not tf:
+        L.append("  Ningún filtro bloquea entradas con datos fuera de muestra (nada que soltar).")
+    else:
+        L.append(f"  {'filtro':<18} {'bloquea':>7} {'rentab.':>7} {'perded.':>7} {'R neto':>8}")
+        for d in tf:
+            L.append(f"  {d['filtro']:<18} {d['bloquea']:>7} {d['rentables']:>7} {d['perdedoras']:>7} "
+                     f"{d['r_neto']:>+8.1f}")
+        L.append("  (R neto = lo que esas entradas bloqueadas habrían sumado/restado, después de costos. "
+                 "Positivo = el filtro deja pasar plata; negativo = protege.)")
+    L.append("")
 
     # Palanca A — diagnóstico del filtro climático
     L.append("━━━ FILTRO CLIMÁTICO: ¿bloquea operaciones que eran rentables? ━━━")
@@ -359,6 +434,20 @@ def texto(cfg) -> str:
     else:
         L.append("◎ Relajar los filtros NO mejora fuera de muestra: hoy el sistema conservador es lo correcto. "
                  "Ser más decidido bajaría el neto o subiría la rotura. No tocar.")
+    # Cambio concreto: el filtro que más entradas rentables frena (si lo hay), atado a la robustez de arriba.
+    top_rent = max((d for d in (r.get("tabla_filtros") or []) if d["r_neto"] > 0),
+                   key=lambda d: d["r_neto"], default=None)
+    if top_rent and comprobadas:
+        L.append(f"➡️ Cambio concreto: sacar «{top_rent['filtro']}» (frena {top_rent['rentables']} rentables / "
+                 f"{top_rent['perdedoras']} perdedoras, R neto {top_rent['r_neto']:+.1f}). Impacto esperado: el de "
+                 f"«{NOMBRES[max(comprobadas, key=lambda x: x[1]['d_neto'])[0]]}» de la comparativa (COMPROBADO). "
+                 "Listo para que John decida aplicarlo.")
+    elif top_rent:
+        L.append(f"➡️ Dónde está la oportunidad: «{top_rent['filtro']}» frena {top_rent['rentables']} entradas "
+                 f"rentables / {top_rent['perdedoras']} perdedoras (R neto {top_rent['r_neto']:+.1f}), pero sin mejora "
+                 "COMPROBADA en las dos mitades: candidato a VERIFICAR, no para aplicar todavía.")
+    else:
+        L.append("➡️ Ningún filtro frena entradas rentables netas: no hay cambio concreto que recomendar hoy.")
     L.append("Objetivo: más operaciones RENTABLES, no más operaciones. Lo que no mejora en las dos mitades es azar.")
     L.append("Límite honesto: ventana OOS única y backtest; la prueba de verdad es en vivo. Nada se aplicó.")
 
@@ -368,6 +457,9 @@ def texto(cfg) -> str:
     if ctr["clima_activo"] and r["clima_diag"]:
         L.append(f"{MARCA_RESUMEN} filtro climático: bloquea {r['clima_bloquea_rentable']} fuente(s) rentables · "
                  f"R neto dejado pasar {r['clima_r_neto_bloqueado']:+.1f}")
+    for d in (r.get("tabla_filtros") or [])[:4]:
+        L.append(f"{MARCA_RESUMEN} filtro «{d['filtro']}»: frena {d['bloquea']} entradas "
+                 f"({d['rentables']} rentab./{d['perdedoras']} perded.) · R neto {d['r_neto']:+.1f}")
     for clave in ("clima_relajado", "confirmacion_relajada", "ambas"):
         e = r["escenarios"].get(clave, {})
         if e.get("m") is not None:
