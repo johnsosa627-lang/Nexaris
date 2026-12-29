@@ -149,3 +149,35 @@ def test_todos_los_estudios_en_defaults():
                    "fabrica.estudio_deslizamiento", "fabrica.estudio_confirmaciones",
                    "fabrica.estudio_rentables", "fabrica.estudio_mejoras_rentabilidad"):
         assert modulo in lab.ESTUDIOS_POR_DEFECTO
+
+
+def test_martin_fierro_no_corre_por_defecto():
+    """El Martín Fierro es pesado y para la decisión de enero: NO va en la rotación semanal por defecto."""
+    assert "fabrica.estudio_martin_fierro" not in lab.ESTUDIOS_POR_DEFECTO
+    assert lab.estudios_a_correr({}) == lab.ESTUDIOS_POR_DEFECTO
+
+
+def test_estudios_extra_agrega_al_final():
+    env = {"FABRICA_LAB_ESTUDIOS_EXTRA": "fabrica.estudio_martin_fierro"}
+    out = lab.estudios_a_correr(env)
+    assert out[:-1] == lab.ESTUDIOS_POR_DEFECTO
+    assert out[-1] == "fabrica.estudio_martin_fierro"
+
+
+def test_estudios_lista_reemplaza():
+    env = {"FABRICA_LAB_ESTUDIOS": "fabrica.estudio_decidido , fabrica.estudio_rentables"}
+    assert lab.estudios_a_correr(env) == ["fabrica.estudio_decidido", "fabrica.estudio_rentables"]
+
+
+def test_estudios_lista_y_extra_se_combinan_sin_repetir():
+    env = {"FABRICA_LAB_ESTUDIOS": "fabrica.estudio_decidido",
+           "FABRICA_LAB_ESTUDIOS_EXTRA": "fabrica.estudio_decidido,fabrica.estudio_martin_fierro"}
+    # el repetido no se duplica; se conserva el orden de aparición
+    assert lab.estudios_a_correr(env) == ["fabrica.estudio_decidido", "fabrica.estudio_martin_fierro"]
+
+
+def test_estudios_ignora_vacios_y_espacios():
+    env = {"FABRICA_LAB_ESTUDIOS_EXTRA": " , fabrica.estudio_martin_fierro , "}
+    out = lab.estudios_a_correr(env)
+    assert out[-1] == "fabrica.estudio_martin_fierro"
+    assert "" not in out

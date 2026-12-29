@@ -112,3 +112,58 @@ def test_veredicto_cerrar_si_nada_sobrevive():
     equipo = {"net_oos": -2.0, "dsr": 0.10, "psr0": 0.30}
     familias = [{"reemplaza": False, "dsr": 0.20}, {"reemplaza": False, "dsr": 0.55}]
     assert MF.decidir(equipo, familias)["veredicto"] == "CERRAR"
+
+
+# ------------------------- armado del informe (sin velas, con datos representativos) -------------------------
+def _resultado_demo(con_ganadora, veredicto="CONTINUAR"):
+    fam_gana = {
+        "tipo": "ruptura_donchian", "viable": True, "simbolo": "BTC/USDT", "tf": "4h", "moneda": "BTC",
+        "ops": 120, "net": 14.0, "dd": 6.0, "pf": 1.4, "sharpe": 0.31, "net1": 7.0, "net2": 6.5,
+        "dsr": 0.97, "psr0": 0.99, "corr": 0.2,
+        "mejor_swap": {"saca_simbolo": "DOT/USDT", "d_pasa": 5.0, "d_rompe": -1.0, "d_net": 3.0},
+        "sin_swap_valido": False, "reemplaza": con_ganadora,
+    }
+    fam_flaca = {
+        "tipo": "rsi_cruce", "viable": True, "simbolo": "ETH/USDT", "tf": "1h", "moneda": "ETH",
+        "ops": 60, "net": 2.0, "dd": 9.0, "pf": 1.05, "sharpe": 0.08, "net1": 1.0, "net2": 1.0,
+        "dsr": 0.40, "psr0": 0.80, "corr": 0.6,
+        "mejor_swap": {"saca_simbolo": "ETH/USDT", "d_pasa": -2.0, "d_rompe": 1.0, "d_net": -1.0},
+        "sin_swap_valido": False, "reemplaza": False,
+    }
+    no_viable = {"tipo": "cruce_vwap", "viable": False}
+    return {
+        "controles": {"riesgo_pct": 0.30, "exp_max_pct": 3.0, "titulares": 8},
+        "equipo": {"n": 8, "ops": 300, "net_oos": 9.0, "dd": 5.0, "pf": 1.3, "sharpe": 0.25,
+                   "pasa": 40.0, "rompe": 10.0, "psr0": 0.98, "dsr": 0.96, "n_trials_asumido": 100000,
+                   "regimen": {"alcista": {"n": 100, "r_total": 12.0}, "lateral": {"n": 80, "r_total": -3.0}}},
+        "familias": [fam_gana, fam_flaca, no_viable],
+        "veredicto": {"veredicto": veredicto, "motivos": ["motivo de prueba"]},
+        "n_candidatos": 60,
+    }
+
+
+def test_texto_render_completo_con_ganadora(monkeypatch):
+    monkeypatch.setattr(MF, "correr", lambda cfg: _resultado_demo(True, "CONTINUAR"))
+    out = MF.texto(cfg=None)
+    assert "EL MARTÍN FIERRO DE NEXARIS" in out
+    assert "EQUIPO ACTUAL" in out
+    assert "LAS 19 FAMILIAS" in out
+    assert "ruptura_donchian" in out and "reemplazaría a DOT/USDT" in out
+    assert "cruce_vwap" in out            # familia no viable, listada aparte
+    assert "VEREDICTO SUGERIDO: CONTINUAR" in out
+    # bloque RESUMEN presente y con las líneas clave para Telegram
+    assert out.count(MF.MARCA_RESUMEN) >= 5
+    assert "exposición máx 3%" in out
+
+
+def test_texto_render_sin_ganadora_no_promete(monkeypatch):
+    monkeypatch.setattr(MF, "correr", lambda cfg: _resultado_demo(False, "REESTRUCTURAR"))
+    out = MF.texto(cfg=None)
+    assert "no hay reemplazo justificado" in out.lower()
+    assert "VEREDICTO SUGERIDO: REESTRUCTURAR" in out
+
+
+def test_texto_sin_estado_no_inventa(monkeypatch):
+    monkeypatch.setattr(MF, "correr", lambda cfg: {"error": "sin_estado"})
+    out = MF.texto(cfg=None)
+    assert "no invento" in out.lower() or "no hay datos" in out.lower()
