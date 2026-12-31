@@ -32,7 +32,9 @@ from .telegram import Telegram, limpiar_token
 PUEDE_OPERAR = False  # fijo: el laboratorio NUNCA opera.
 
 # Estudios (solo lectura) que corre cada semana, como módulos del paquete (viajan en la imagen Docker).
-# Se pueden cambiar con FABRICA_LAB_ESTUDIOS (coma).
+# Se pueden REEMPLAZAR con FABRICA_LAB_ESTUDIOS (coma) o AGREGAR con FABRICA_LAB_ESTUDIOS_EXTRA (coma).
+# Lo aditivo sirve para prender un estudio pesado y puntual (p. ej. el Martín Fierro de la decisión de enero)
+# unas semanas y después sacarlo, sin reescribir toda la lista ni reiniciar el servicio.
 ESTUDIOS_POR_DEFECTO = ["fabrica.estudio_rentables", "fabrica.estudio_mejoras_rentabilidad",
                         "fabrica.estudio_decidido", "fabrica.estudio_integrar_candidata",
                         "fabrica.estudio_deslizamiento", "fabrica.estudio_confirmaciones"]
@@ -43,6 +45,21 @@ MARCA_RESUMEN = "RESUMEN:"
 
 TIEMPO_MAX_ESTUDIO = 1800  # segundos por estudio
 CLAVES_PELIGROSAS = ("BINANCE_API_KEY", "BINANCE_API_SECRET", "BYBIT_API_KEY", "BYBIT_API_SECRET")
+
+
+def estudios_a_correr(entorno=None) -> list:
+    """Lista final de estudios: FABRICA_LAB_ESTUDIOS reemplaza la lista por defecto; FABRICA_LAB_ESTUDIOS_EXTRA
+    agrega al final. Se quitan vacíos y repetidos (conservando el orden). Función pura: testeable sin correr nada."""
+    env = entorno if entorno is not None else os.environ
+    base = env.get("FABRICA_LAB_ESTUDIOS") or ",".join(ESTUDIOS_POR_DEFECTO)
+    lista = [s.strip() for s in base.split(",") if s.strip()]
+    lista += [s.strip() for s in (env.get("FABRICA_LAB_ESTUDIOS_EXTRA") or "").split(",") if s.strip()]
+    vistos, salida = set(), []
+    for e in lista:
+        if e not in vistos:
+            vistos.add(e)
+            salida.append(e)
+    return salida
 
 
 def carpeta_lab() -> str:
@@ -186,7 +203,7 @@ def main():
     _verificar_modo_seguro(cfg, lab)
     env = _entorno_seguro()
     fecha = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    estudios = [s.strip() for s in (os.getenv("FABRICA_LAB_ESTUDIOS") or ",".join(ESTUDIOS_POR_DEFECTO)).split(",") if s.strip()]
+    estudios = estudios_a_correr(env)
 
     print(f"🧪 NEXARIS LAB arrancó {fecha} — SOLO LECTURA, NO OPERA. Carpeta: {lab}")
     print(f"Claves de API borradas del entorno: {', '.join(CLAVES_PELIGROSAS)} → el laboratorio no puede operar.")

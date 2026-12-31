@@ -20,7 +20,7 @@ _UTILS = ["date", "stat", "head", "tail", "sed", "grep", "cat"]
 
 def _entorno(tmp_path, fake_cid="", exec_rc="0", con_credenciales=True,
              env_mode=0o600, env_owner_ok=True, http_code="200", tg_body='{"ok":true}',
-             flock_disponible=True, lock=None):
+             flock_disponible=True, lock=None, lineas_extra=""):
     bindir = tmp_path / "bin"
     bindir.mkdir()
     for u in _UTILS:
@@ -36,7 +36,7 @@ def _entorno(tmp_path, fake_cid="", exec_rc="0", con_credenciales=True,
         '#!/bin/sh\n'
         'case "$1" in\n'
         '  ps) printf "%s" "$FAKE_CID" ;;\n'
-        '  exec) exit "$FAKE_EXEC_RC" ;;\n'
+        '  exec) echo "$@" >> "$DOCKER_LOG"; exit "$FAKE_EXEC_RC" ;;\n'
         'esac\n'
     )
     # 'curl' falso: registra la llamada (y el texto) y emula la salida de -w '\\n%{http_code}'.
@@ -50,7 +50,7 @@ def _entorno(tmp_path, fake_cid="", exec_rc="0", con_credenciales=True,
 
     env_file = tmp_path / "nexaris_lab.env"
     if con_credenciales:
-        env_file.write_text("TELEGRAM_TOKEN=prueba:token\nTELEGRAM_CHAT_ID=999\n")
+        env_file.write_text("TELEGRAM_TOKEN=prueba:token\nTELEGRAM_CHAT_ID=999\n" + lineas_extra)
         os.chmod(env_file, env_mode)
 
     uid = os.getuid()
@@ -63,6 +63,7 @@ def _entorno(tmp_path, fake_cid="", exec_rc="0", con_credenciales=True,
         "FAKE_HTTP_CODE": http_code,
         "FAKE_TG_BODY": tg_body,
         "CURL_LOG": str(curl_log),
+        "DOCKER_LOG": str(tmp_path / "docker.log"),
         "NEXARIS_LAB_ENV": str(env_file),
         "NEXARIS_LAB_LOG": str(tmp_path / "lab.log"),
         "NEXARIS_LAB_LOCK": str(lock if lock is not None else tmp_path / "lab.lock"),
@@ -166,6 +167,35 @@ def test_sin_credenciales_no_expone_ni_crashea(tmp_path):
     assert r.returncode == 1
     assert not curl_log.exists()
     assert "falta" in _log(env)
+
+
+# ---- Pasaje de la configuración de estudios al contenedor ----------------------------
+
+def _docker_log(env):
+    p = Path(env["DOCKER_LOG"])
+    return p.read_text() if p.exists() else ""
+
+
+def test_estudios_extra_se_pasa_al_contenedor(tmp_path):
+    env, _ = _entorno(tmp_path, fake_cid="abc123", exec_rc="0",
+                      lineas_extra="FABRICA_LAB_ESTUDIOS_EXTRA=fabrica.estudio_martin_fierro\n")
+    r = _correr(env)
+    assert r.returncode == 0
+    assert "-e FABRICA_LAB_ESTUDIOS_EXTRA=fabrica.estudio_martin_fierro" in _docker_log(env)
+
+
+def test_sin_configuracion_de_estudios_no_pasa_flags(tmp_path):
+    env, _ = _entorno(tmp_path, fake_cid="abc123", exec_rc="0")
+    _correr(env)
+    assert "FABRICA_LAB_ESTUDIOS" not in _docker_log(env)   # corre la lista por defecto, sin -e
+
+
+def test_estudios_extra_en_archivo_inseguro_no_se_pasa(tmp_path):
+    # archivo 644: inseguro para `.`, así que NO se leen sus variables de estudios (pero la corrida sigue).
+    env, _ = _entorno(tmp_path, fake_cid="abc123", exec_rc="0", env_mode=0o644,
+                      lineas_extra="FABRICA_LAB_ESTUDIOS_EXTRA=fabrica.estudio_martin_fierro\n")
+    _correr(env)
+    assert "FABRICA_LAB_ESTUDIOS_EXTRA" not in _docker_log(env)
 
 
 # ---- Bloqueo a prueba de fallos ------------------------------------------------------

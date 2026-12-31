@@ -47,24 +47,40 @@ if ! flock -n 9; then
     exit 0
 fi
 
-cargar_credenciales() {
-    # Carga TELEGRAM_* SOLO si el archivo es seguro: propietario root (o el esperado) y permisos 600/400.
-    if [ ! -f "$ENV_FILE" ]; then
-        log "no se pudo avisar: falta $ENV_FILE."
-        return 1
-    fi
+env_seguro() {
+    # 0 solo si $ENV_FILE existe y es seguro para `.` (ejecutarlo como shell): de root (o el UID esperado)
+    # y permisos 600/400. Cargar un archivo escribible por otros sería peligroso.
+    [ -f "$ENV_FILE" ] || return 1
     owner=$(stat -c '%u' "$ENV_FILE" 2>/dev/null)
     mode=$(stat -c '%a' "$ENV_FILE" 2>/dev/null)
     if [ "$owner" != "$DUENO_ESPERADO" ] || { [ "$mode" != "600" ] && [ "$mode" != "400" ]; }; then
         log "INSEGURO: $ENV_FILE debe ser de root y 600/400 (actual: owner=$owner mode=$mode). No se carga."
         return 1
     fi
+    return 0
+}
+
+cargar_credenciales() {
+    # Carga TELEGRAM_* SOLO si el archivo es seguro.
+    if [ ! -f "$ENV_FILE" ]; then
+        log "no se pudo avisar: falta $ENV_FILE."
+        return 1
+    fi
+    env_seguro || return 1
     . "$ENV_FILE"
     if [ -z "${TELEGRAM_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
         log "no se pudo avisar: faltan TELEGRAM_TOKEN/TELEGRAM_CHAT_ID en $ENV_FILE."
         return 1
     fi
     return 0
+}
+
+# Qué estudios correr se controla desde el mismo archivo seguro del host: FABRICA_LAB_ESTUDIOS (reemplaza la
+# lista) o FABRICA_LAB_ESTUDIOS_EXTRA (agrega). Se leen en un subshell (no vuelcan todo el env a este script)
+# y se pasan al contenedor con -e. Si el archivo no es seguro o no define nada, el Lab corre su lista por defecto.
+leer_var_env() {  # $1 = nombre de variable; imprime su valor desde $ENV_FILE, o vacío
+    env_seguro 2>/dev/null || return 0
+    ( . "$ENV_FILE" >/dev/null 2>&1; eval "printf '%s' \"\${$1:-}\"" )
 }
 
 avisar() {
@@ -91,7 +107,17 @@ if [ -z "$CID" ]; then
     exit 1
 fi
 
-docker exec "$CID" nice -n 19 python -m fabrica.lab >> "$LOG" 2>&1
+# Pasar la configuración de estudios al contenedor (si el archivo seguro la define). Los valores son listas
+# de módulos separadas por coma, sin espacios: se pasan tal cual con -e.
+ESTUDIOS_ARGS=""
+LISTA=$(leer_var_env FABRICA_LAB_ESTUDIOS)
+EXTRA=$(leer_var_env FABRICA_LAB_ESTUDIOS_EXTRA)
+[ -n "$LISTA" ] && ESTUDIOS_ARGS="$ESTUDIOS_ARGS -e FABRICA_LAB_ESTUDIOS=$LISTA"
+[ -n "$EXTRA" ] && ESTUDIOS_ARGS="$ESTUDIOS_ARGS -e FABRICA_LAB_ESTUDIOS_EXTRA=$EXTRA"
+[ -n "$ESTUDIOS_ARGS" ] && log "estudios desde $ENV_FILE:${LISTA:+ lista=$LISTA}${EXTRA:+ extra=$EXTRA}"
+
+# shellcheck disable=SC2086  # ESTUDIOS_ARGS debe separarse en palabras (-e VAR=valor); los valores no tienen espacios
+docker exec $ESTUDIOS_ARGS "$CID" nice -n 19 python -m fabrica.lab >> "$LOG" 2>&1
 RC=$?
 
 if [ "$RC" -eq 0 ]; then
