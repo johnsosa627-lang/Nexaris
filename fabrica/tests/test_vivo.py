@@ -232,6 +232,41 @@ def test_titular_respeta_minimos_y_riesgo_total(tmp_path):
     assert p["cantidad"] * p["entrada"] <= 45.0001  # tope 3x
 
 
+def test_filtro_costo_saltea_nocional_alto_y_apagado_no_molesta(tmp_path):
+    """Filtro de costo: con el stop muy ajustado el nocional es alto y el costo se come la operación.
+    Apagado (por defecto) abre igual; prendido por debajo de ese nocional, NO abre y queda anotado por qué;
+    con el stop ancho (nocional bajo) el filtro no molesta y abre normal."""
+    v = serie_mercado(400, 2, 0.2)
+    merc = MercadoFalso({("AAA/USDT:USDT", "1h"): v}, minimo=(0.1, 5.0))
+
+    # 1) Apagado (default): stop ajustado (ATR chico) -> nocional alto, abre igual.
+    liga, _, _ = liga_papel(tmp_path / "off", cfg_prueba(max_titulares=1), mercado=merc)
+    liga.sincronizar_banco([registro(1)])
+    liga.completar_titulares()
+    bot = liga.e["bots"]["bot1"]
+    liga._abrir(bot, 1, 0.1, v.iloc[-1].to_dict())
+    assert bot["posicion"] is not None
+    nocional = bot["posicion"]["cantidad"] * bot["posicion"]["entrada"] / liga.capital()
+    assert nocional > 1.0  # stop ajustado -> nocional alto
+
+    # 2) Prendido por debajo de ese nocional: NO abre y lo anota.
+    cfg = cfg_prueba(max_titulares=1)
+    cfg["costos"]["filtro_nocional_max"] = nocional * 0.9
+    liga2, mensajes2, _ = liga_papel(tmp_path / "on", cfg, mercado=merc)
+    liga2.sincronizar_banco([registro(1)])
+    liga2.completar_titulares()
+    bot2 = liga2.e["bots"]["bot1"]
+    liga2._abrir(bot2, 1, 0.1, v.iloc[-1].to_dict())
+    assert bot2["posicion"] is None
+    assert "costo dominante" in bot2["senales_perdidas"][-1]["motivo"]
+    assert any("costo se la comía" in m for m in mensajes2)
+
+    # 3) Mismo filtro prendido, pero stop más ancho (nocional más bajo que el tope): abre normal.
+    liga2._abrir(bot2, 1, 0.5, v.iloc[-1].to_dict())
+    assert bot2["posicion"] is not None
+    assert bot2["posicion"]["cantidad"] * bot2["posicion"]["entrada"] / liga2.capital() < cfg["costos"]["filtro_nocional_max"]
+
+
 def test_pausa_frena_titulares_pero_no_suplentes(tmp_path):
     v = serie_mercado(400, 2, 0.2)
     liga, _, _ = liga_papel(tmp_path, cfg_prueba(max_titulares=1), mercado=MercadoFalso({("AAA/USDT:USDT", "1h"): v}))

@@ -25,6 +25,12 @@ costos:
   slippage_stop_pct: 0.03
   # Cobrar/pagar funding cada 8 horas según la historia real
   usar_funding: true
+  # Filtro de costo: si el nocional (apalancamiento efectivo) de una operación sería MAYOR O IGUAL a este
+  # valor, no se abre (el stop es tan ajustado que la comisión + slippage se la come). Es info que se conoce
+  # AL ENTRAR; solo saltea la operación: NO sube el riesgo, los titulares ni el apalancamiento. APAGADO
+  # (0 / vacío) hasta que John lo active con evidencia del medidor (ver estudio_filtro_costo). Ej.: 3 =
+  # saltar solo las que llegan al tope de apalancamiento (los stops más ajustados y caros).
+  filtro_nocional_max: 0
 
 riesgo:
   capital_inicial: 100

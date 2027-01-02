@@ -64,6 +64,10 @@ class Liga:
         c = cfg["costos"]
         self.comision, self.slippage = c["comision_pct"] / 100, c["slippage_pct"] / 100
         self.slip_stop = c.get("slippage_stop_pct", 0.03) / 100
+        # Filtro de costo: si el nocional (apalancamiento efectivo) de una operación sería >= este valor, no se
+        # abre (el stop es tan ajustado que el costo se la come). 0/vacío = apagado. Solo SALTEA operaciones:
+        # nunca sube el riesgo, los titulares ni el apalancamiento. Se activa desde config cuando John lo decide.
+        self.filtro_nocional_max = float(c.get("filtro_nocional_max") or 0) or None
         # Riesgo por operación: más bajo en modo examen de fondeo (para no pasarse de los límites de drawdown).
         f_fondeo = cfg.get("fondeo") or {}
         riesgo_op = float(f_fondeo.get("riesgo_pct", self.R["riesgo_por_operacion_pct"])) if f_fondeo.get("activo") \
@@ -776,6 +780,16 @@ class Liga:
                 bot["omitidas_seguidas"] = bot.get("omitidas_seguidas", 0) + 1
                 self._aviso_unico(f"min-{bot['id']}", f"🚫 {bot['id']} ({_moneda(bot['simbolo'])}) tuvo señal pero no "
                                                       f"opera: {motivo}. Con {capital:.2f} USDT y {self.R['riesgo_por_operacion_pct']:g}% de riesgo no alcanza.")
+                return
+            # Filtro de costo (apagado por defecto): si el nocional es tan alto que el stop es ajustadísimo y el
+            # costo se come la operación, no se entra. Solo saltea la señal; no toca riesgo ni titulares ni cuenta.
+            if self.filtro_nocional_max and cantidad * precio / capital >= self.filtro_nocional_max:
+                nocional = cantidad * precio / capital
+                self._senal_perdida(bot, lado, f"costo dominante: nocional {nocional:.2f}x ≥ tope "
+                                               f"{self.filtro_nocional_max:g}x (stop muy ajustado)")
+                self._aviso_unico(f"costo-{bot['id']}", f"🏷️ {bot['id']} ({_moneda(bot['simbolo'])}) tuvo señal pero el "
+                                  f"stop era tan ajustado que el costo se la comía (nocional {nocional:.2f}x ≥ "
+                                  f"{self.filtro_nocional_max:g}x): no entra.")
                 return
             if ej is not None:
                 try:
