@@ -332,6 +332,67 @@ def test_posicion_de_papel_sigue_simulada_al_pasar_a_testnet(tmp_path):
     assert bot["posicion"]["modo"] == "testnet" and any(o[0] == "abrir" for o in ej.ordenes)
 
 
+class EjecutorMaker(EjecutorFalso):
+    """Ejecutor de Demo con TP maker: deja un desglose de la última salida, como lo hace el real."""
+    def __init__(self, desglose=None):
+        super().__init__()
+        self.tp_maker = True
+        self.ultimo_desglose = desglose
+
+    def resultado_cierre(self, s, pos, estimado=None):
+        return pos["stop"], (pos["stop"] - pos["entrada"]) * pos["lado"] * pos["cantidad"]
+
+
+def _registrar_cierre_demo(liga, bot, desglose):
+    bot["posicion"] = {"lado": 1, "entrada": 100.0, "cantidad": 0.05, "riesgo_usdt": 0.1, "dist": 2.0,
+                       "stop": 98.0, "tp": 104.0, "trail": 0, "velas": 0, "abierta_ts": 0, "modo": "testnet"}
+    liga.ejecutor.ultimo_desglose = dict(desglose)
+    liga._registrar(bot, 104.0, 0.2, 2.0, "take-profit (exchange)")
+
+
+def test_mide_el_tp_maker_en_demo_acumula_y_escribe_csv(tmp_path):
+    """Al cerrar un titular en Demo con TP maker, la liga acumula el desglose maker/taker en el estado,
+    escribe una fila en maker_demo.csv y lo resume en /maker. NO cambia cómo opera (solo mide)."""
+    ej = EjecutorMaker()
+    t = {"ahora": 1_700_000_000.0}
+    liga = Liga(cfg_prueba(), str(tmp_path), MercadoFalso(), ej, lambda m: None, reloj=lambda: t["ahora"], modo="testnet")
+    liga.sincronizar_banco([registro(1)])
+    liga.completar_titulares()
+    bot = liga.e["bots"]["bot1"]
+    d1 = {"fills": 2, "fills_maker": 2, "fills_taker": 0, "nocional": 10.0,
+          "comision_salida": 0.002, "comision_taker_equiv": 0.005, "ahorro": 0.003}
+    d2 = {"fills": 1, "fills_maker": 0, "fills_taker": 1, "nocional": 5.0,
+          "comision_salida": 0.0025, "comision_taker_equiv": 0.0025, "ahorro": 0.0}
+    _registrar_cierre_demo(liga, bot, d1)
+    _registrar_cierre_demo(liga, bot, d2)
+    m = liga.e["maker_demo"]
+    assert m["cierres"] == 2 and m["fills_maker"] == 2 and m["fills_taker"] == 1
+    assert m["comision_salida"] == pytest.approx(0.0045) and m["ahorro"] == pytest.approx(0.003)
+    # se escribieron dos filas (más el encabezado) en el CSV de medición
+    with open(os.path.join(str(tmp_path), "maker_demo.csv"), encoding="utf-8") as f:
+        filas = f.read().strip().splitlines()
+    assert len(filas) == 3 and filas[0].startswith("fecha,bot,simbolo")
+    # /maker resume la medición real
+    texto = liga.texto_maker()
+    assert "TP maker" in texto and "Cierres medidos: 2" in texto and "+0.0030" in texto
+
+
+def test_sin_tp_maker_no_mide_nada(tmp_path):
+    """Sin TP maker (ejecutor normal), aunque haya cierres no se acumula ninguna medición y /maker lo dice."""
+    ej = EjecutorFalso()
+    t = {"ahora": 1_700_000_000.0}
+    liga = Liga(cfg_prueba(), str(tmp_path), MercadoFalso(), ej, lambda m: None, reloj=lambda: t["ahora"], modo="testnet")
+    liga.sincronizar_banco([registro(1)])
+    liga.completar_titulares()
+    bot = liga.e["bots"]["bot1"]
+    bot["posicion"] = {"lado": 1, "entrada": 100.0, "cantidad": 0.05, "riesgo_usdt": 0.1, "dist": 2.0,
+                       "stop": 98.0, "tp": 104.0, "trail": 0, "velas": 0, "abierta_ts": 0, "modo": "testnet"}
+    liga._registrar(bot, 104.0, 0.2, 2.0, "take-profit (exchange)")
+    assert "maker_demo" not in liga.e
+    assert not os.path.exists(os.path.join(str(tmp_path), "maker_demo.csv"))
+    assert "apagado" in liga.texto_maker()
+
+
 def test_estrategias_de_exploracion_nunca_operan_con_plata_real(tmp_path):
     t = {"ahora": 1_700_000_000.0}
     reg = registro(1)

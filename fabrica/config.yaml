@@ -25,6 +25,11 @@ costos:
   slippage_stop_pct: 0.03
   # Cobrar/pagar funding cada 8 horas según la historia real
   usar_funding: true
+  # Take-profit como orden LÍMITE post-only (maker) en vez de a mercado (taker): paga menos comisión
+  # en la salida. NO cambia entradas ni stops. APAGADO por defecto: lo prende John cuando lo autorice,
+  # después de revisar el código y las pruebas (ver estudio_maker_tp). Medido fuera de muestra: ahorro
+  # modesto (orden de +2% sobre la ganancia neta); si el límite no se llena, cae al cierre a mercado.
+  tp_maker: false
 
 riesgo:
   capital_inicial: 100

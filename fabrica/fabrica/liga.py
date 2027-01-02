@@ -839,6 +839,7 @@ class Liga:
 
     def _registrar(self, bot, salida, pnl, r, motivo):
         pos = bot["posicion"]
+        ej = self._ej(bot)  # antes de limpiar la posición: para medir el TP maker si corresponde
         trade = {"fecha": self.ahora().isoformat(timespec="seconds"), "rol": bot["rol"], "lado": pos["lado"],
                  "entrada": pos["entrada"], "salida": salida, "cantidad": pos["cantidad"], "r": r,
                  "retorno": r * self.riesgo_frac, "pnl_usdt": pnl, "motivo": motivo, "modo": pos.get("modo", "papel")}
@@ -850,6 +851,7 @@ class Liga:
         bot["trades"].append(trade)
         bot["posicion"] = None
         self._csv(bot, trade)
+        self._anotar_maker(bot, motivo, ej)
         if bot["rol"] == "titular":
             real = pos.get("cuenta") == "real"
             c = self.e["cuenta_real"] if real else self.e["cuenta"]
@@ -873,6 +875,50 @@ class Liga:
                         "tf": bot["tf"], "lado": "LONG" if t["lado"] == 1 else "SHORT", "entrada": round(t["entrada"], 8),
                         "salida": round(t["salida"], 8), "cantidad": t["cantidad"] or "", "r": round(t["r"], 3),
                         "pnl_usdt": round(t["pnl_usdt"], 4), "motivo": t["motivo"]})
+
+    # ------------------------------------------------------------------ medición del TP maker (Demo)
+    def _anotar_maker(self, bot, motivo, ej):
+        """Registra el desglose maker/taker de un cierre (medición del TP maker en Binance Demo). Solo cuando el
+        ejecutor tiene tp_maker activo y trajo el desglose de la última salida. NO cambia cómo opera."""
+        d = getattr(ej, "ultimo_desglose", None) if ej is not None and getattr(ej, "tp_maker", False) else None
+        if not d:
+            return
+        ej.ultimo_desglose = None  # evitar contar dos veces el mismo cierre
+        tot = self.e.setdefault("maker_demo", {"cierres": 0, "fills_maker": 0, "fills_taker": 0,
+                                               "comision_salida": 0.0, "comision_taker_equiv": 0.0, "ahorro": 0.0})
+        tot["cierres"] += 1
+        for k in ("fills_maker", "fills_taker", "comision_salida", "comision_taker_equiv", "ahorro"):
+            tot[k] += d[k]
+        try:
+            ruta = os.path.join(self.carpeta, "maker_demo.csv")
+            nuevo = not os.path.exists(ruta)
+            os.makedirs(self.carpeta, exist_ok=True)
+            with open(ruta, "a", newline="", encoding="utf-8") as f:
+                w = csv.writer(f)
+                if nuevo:
+                    w.writerow(["fecha", "bot", "simbolo", "motivo", "fills", "fills_maker", "fills_taker",
+                                "nocional", "comision_salida", "comision_taker_equiv", "ahorro"])
+                w.writerow([self.ahora().isoformat(timespec="seconds"), bot["id"], bot["simbolo"], motivo,
+                            d["fills"], d["fills_maker"], d["fills_taker"], round(d["nocional"], 6),
+                            round(d["comision_salida"], 8), round(d["comision_taker_equiv"], 8), round(d["ahorro"], 8)])
+        except Exception as e:  # noqa: BLE001 - la medición nunca debe romper el cierre
+            log.warning("No pude anotar el desglose maker: %s", e)
+
+    def texto_maker(self) -> str:
+        """Resumen de la medición del TP maker (comando /maker y resumen nocturno)."""
+        activo = getattr(self.ejecutor, "tp_maker", False)
+        t = self.e.get("maker_demo")
+        if not t or not t.get("cierres"):
+            return ("🏷️ TP maker ACTIVO en Demo, todavía sin cierres medidos." if activo
+                    else "🏷️ TP maker apagado. Solo se mide con TP maker activo en Binance Demo (nunca en fondeo ni real).")
+        fills = t["fills_maker"] + t["fills_taker"]
+        pct = 100 * t["fills_maker"] / fills if fills else 0.0
+        return ("🏷️ TP maker — medición real en Binance Demo:\n"
+                f"• Cierres medidos: {t['cierres']} · ejecuciones de salida: {fills}\n"
+                f"• Llenadas como MAKER: {t['fills_maker']} ({pct:.0f}%) · taker: {t['fills_taker']}\n"
+                f"• Comisión de salida real: {t['comision_salida']:.4f} USDT · si fuera todo taker: {t['comision_taker_equiv']:.4f}\n"
+                f"• Ahorro neto acumulado: {t['ahorro']:+.4f} USDT\n"
+                "(Medición de backtest en vivo sobre Demo; no es plata real. La cuenta de fondeo y la real no se tocan.)")
 
     # ------------------------------------------------------------------ vigilancia y comandos
     def vigilar(self):
